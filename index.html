@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Toncho's Health Portal</title>
+  <title>Health Portal — Pilot Test Build</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://unpkg.com/lucide@latest"></script>
   <style>
@@ -61,6 +61,18 @@
   </header>
 
   <main class="max-w-6xl mx-auto px-4 py-6 space-y-6">
+    <section class="bg-amber-50 border border-amber-200 rounded-2xl p-4 text-xs text-amber-950 space-y-2">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <strong class="tracking-wide">PILOT TEST BUILD</strong>
+        <label class="flex items-center gap-2 font-semibold">Access preview
+          <select id="access-preview" onchange="setAccessPreview(this.value)" class="border border-amber-300 rounded-lg bg-white px-2 py-1">
+            <option value="free">Free member</option><option value="premium">Premium member</option>
+          </select>
+        </label>
+      </div>
+      <p>This version continues to run as a single-browser prototype. The access selector is only a visual test; it does not create accounts, subscriptions, secure data separation, or cloud sync. Do not use it for public users or sensitive health information.</p>
+      <p id="access-preview-note" class="font-semibold">Free member preview selected.</p>
+    </section>
 
     <!-- =========================================================
          TAB 1: UNIFIED WORKOUTS HUB (4-DAY CORRECTIVE + 3-DAY BODYWEIGHT)
@@ -157,7 +169,7 @@
           <div>
             <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-blue-400/20 text-blue-100 border border-blue-300/30 mb-2">Daily Accountability</span>
             <h2 class="text-2xl font-extrabold sm:text-3xl">Activity, Joint Pain &amp; Weight Log</h2>
-            <p class="text-blue-100 text-sm mt-1">Logs save automatically to your browser and feed your 7-day rolling trend and milestone badges.</p>
+            <p class="text-blue-100 text-sm mt-1">Logs save automatically in this browser and feed your 7-day rolling trend and milestone badges. They do not sync to other devices yet.</p>
           </div>
           <div id="tracker-streaks" class="flex flex-wrap gap-2"></div>
         </div>
@@ -859,13 +871,21 @@ function toggleSessionItem(sKey, itemKey, checked) {
   all[sKey] = all[sKey] || {};
   if (checked) all[sKey][itemKey] = true; else delete all[sKey][itemKey];
   store.set("tp_weekly_logs", all);
-  // Sync automatically to Daily Tracker if session exercises are completed!
-  const rawDate = sKey.split(":")[1];
-  const sessions = currentSessions(), s = sessions[curSessionIdx];
-  const cnt = countSessionProgress(s, sKey, all);
-  if (rawDate && cnt.complete) {
+  // Keep the Daily Tracker in sync in both directions.
+  const parts = sKey.split(":");
+  const rawDate = parts.slice(1).join(":");
+  const program = parts[0];
+  const sessions = program === "corrective" ? PLAN.days : WEEKLY_BODYWEIGHT;
+  const session = sessions.find((item, idx) =>
+    sessionCheckKey(dateKeyFmt(sessionDateObj(item, idx))) === sKey
+  );
+  const cnt = session ? countSessionProgress(session, sKey, all) : { complete: false };
+  if (rawDate) {
     const tLog = store.get("tp_log", {});
-    tLog[rawDate] = Object.assign({ knee: 1, back: 1, shoulder: 1, stiff: 1 }, tLog[rawDate] || {}, { routine: "Completed Day Routine" });
+    const entry = Object.assign({ knee: 1, back: 1, shoulder: 1, stiff: 1 }, tLog[rawDate] || {});
+    if (cnt.complete) entry.routine = "Completed Day Routine";
+    else if (entry.routine === "Completed Day Routine") entry.routine = "";
+    tLog[rawDate] = entry;
     store.set("tp_log", tLog);
   }
   renderWorkoutsHub();
@@ -1164,7 +1184,10 @@ function scheduleSaveForm() {
 function saveFormNow() {
   clearTimeout(debounceTimer);
   updateFastBurnSummary();
-  const log = getLog(); log[selDate] = readForm(); store.set("tp_log", log);
+  const log = getLog();
+  // Preserve other data stored on this date (for example workout section details).
+  log[selDate] = Object.assign({}, log[selDate] || {}, readForm());
+  store.set("tp_log", log);
   const msg = document.getElementById("save-msg"); msg.style.opacity = 1;
   clearTimeout(fadeTimer); fadeTimer = setTimeout(() => { msg.style.opacity = 0; }, 1400);
   renderCalendar(); renderHistoryAndChart(); renderMilestones();
@@ -1544,7 +1567,8 @@ function saveSheetUrl() { store.set("tp_sheet", document.getElementById("sheet-u
 function sendSheet() {
   const url = store.get("tp_sheet", ""); if (!url) { document.getElementById("sheet-msg").textContent = "Paste your Apps Script URL first."; return; }
   fetch(url, { method: "POST", mode: "no-cors", headers: { "Content-Type": "text/plain" }, body: JSON.stringify(rowsForExport()) })
-    .then(() => { document.getElementById("sheet-msg").textContent = "✓ Sent to Google Sheets!"; });
+    .then(() => { document.getElementById("sheet-msg").textContent = "Request sent. Please check your Google Sheet to confirm the rows arrived."; })
+    .catch(() => { document.getElementById("sheet-msg").textContent = "Could not send the data. Please check the Apps Script URL and try again."; });
 }
 
 // Exercise Builder
@@ -1619,7 +1643,20 @@ document.addEventListener("click", e => {
   if (m && b && !m.contains(e.target) && !b.contains(e.target)) m.classList.add("hidden");
 });
 
+function setAccessPreview(level) {
+  const note = document.getElementById("access-preview-note");
+  if (note) note.textContent = level === "premium"
+    ? "Premium preview selected. This is a design/testing switch only; no features or payments are secured by it."
+    : "Free member preview selected.";
+  try { localStorage.setItem("thp_access_preview", level === "premium" ? "premium" : "free"); } catch (e) {}
+}
+
 function initAll() {
+  const preview = document.getElementById("access-preview");
+  if (preview) {
+    try { preview.value = localStorage.getItem("thp_access_preview") || "free"; } catch (e) {}
+    setAccessPreview(preview.value);
+  }
   document.getElementById("sheet-url").value = store.get("tp_sheet", "");
   syncHeaderBranding();
   renderWorkoutsHub();
