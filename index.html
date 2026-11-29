@@ -5,12 +5,28 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Health Portal — Pilot Test Build</title>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://unpkg.com/lucide@latest"></script>
+  <script defer src="https://unpkg.com/lucide@1.84.0/dist/umd/lucide.min.js" onload="if(window.icons)icons()"></script>
   <style>
     .tab-content { display: none; }
     .tab-content.active { display: block; animation: fadeIn 0.18s ease-out; }
     @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
     .nav-tab.active { background-color: #eef2ff; color: #4338ca; font-weight: 700; }
+    .ex-media { position: relative; aspect-ratio: 3 / 2; background: #f1f5f9; border-block: 1px solid #f1f5f9; }
+    .ex-ph { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 16px; text-align: center; font-size: 12px; color: #64748b; background: linear-gradient(135deg, #f1f5f9, #e2e8f0); }
+    .ex-ph strong { font-size: 14px; color: #334155; }
+    .ex-media img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; cursor: zoom-in; opacity: 0; }
+    .ex-media img.ok { opacity: 1; background: #fff; }
+    .ex-edit { flex-shrink: 0; background: #fff; border: 1px solid #cbd5e1; border-radius: 10px; font-size: 11px; font-weight: 700; padding: 6px 10px; }
+    .timer.ready { background: #fffbeb; border-color: #f59e0b; }
+    .timer.resting { background: #ecfdf5; border-color: #34d399; }
+    #timer-bar[hidden], .timer [hidden] { display: none; }
+    body.has-timer { padding-bottom: 110px; }
+    dialog { border: 0; border-radius: 20px; padding: 0; }
+    dialog::backdrop { background: rgba(15,23,42,.7); }
+    #zoom-dialog { width: 96vw; max-width: 1536px; max-height: 92vh; overflow: auto; }
+    #zoom-img { width: 100%; cursor: zoom-in; }
+    #zoom-img.zoomed { width: 1536px; max-width: none; cursor: zoom-out; }
+    @media (max-width: 639px) { #hdr-sub { display: none; } #nav-main { display: grid; grid-template-columns: repeat(5, 1fr); width: 100%; gap: 2px; } #nav-main .nav-tab { width: 100%; height: 100%; flex-direction: column; justify-content: center; gap: 2px; padding: 5px 2px; font-size: 10px; line-height: 1.15; text-align: center; } #tab-btn-more [data-lucide=chevron-down], #tab-btn-more .lucide-chevron-down { display: none; } }
     .ph { background: linear-gradient(135deg, #e2e8f0, #cbd5e1); }
     .seg.on { background: #4f46e5; color: #fff; border-color: #4f46e5; }
     input[type=range] { min-height: 28px; }
@@ -32,7 +48,7 @@
         </div>
       </div>
 
-      <nav class="flex flex-wrap items-center gap-1 sm:gap-1.5 text-sm font-medium">
+      <nav id="nav-main" class="flex flex-wrap items-center gap-1 sm:gap-1.5 text-sm font-medium">
         <button onclick="switchTab('workouts')" id="tab-btn-workouts" class="nav-tab active px-3.5 py-2 rounded-xl text-slate-600 hover:bg-slate-100 transition flex items-center gap-1.5">
           <i data-lucide="dumbbell" class="w-4 h-4"></i><span>Workouts</span>
         </button>
@@ -473,7 +489,7 @@
 
       <div class="bg-white border border-slate-200 rounded-3xl p-6 shadow-sm space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <h3 class="text-base font-extrabold text-slate-900">GitHub Image Fuzzy Mapping (Toncho-Tonchev/THP)</h3>
+          <h3 class="text-base font-extrabold text-slate-900">Exercise Images (GitHub: Toncho-Tonchev/THP)</h3>
           <button onclick="loadRepoImages(true)" class="px-3 py-2 rounded-xl bg-slate-100 text-xs font-bold hover:bg-slate-200">Re-scan GitHub Folder</button>
         </div>
         <div id="img-status"></div>
@@ -530,11 +546,44 @@
 
   </main>
 
+  <!-- Floating timer bar, visible on every tab while a timer is active -->
+  <div id="timer-bar" hidden class="fixed bottom-3 left-3 right-3 sm:left-auto sm:w-96 z-40 bg-slate-900 text-white rounded-2xl shadow-2xl p-3 flex items-center gap-3">
+    <div class="min-w-0 flex-1"><p id="tb-title" class="text-xs font-bold truncate"></p><p id="tb-label" class="text-[11px] text-slate-300 truncate"></p></div>
+    <span id="tb-time" class="text-2xl font-extrabold tabular-nums"></span>
+    <button type="button" id="tb-toggle" onclick="toggleBarTimer()" class="px-3 py-2 rounded-xl bg-indigo-600 text-xs font-bold">Stop</button>
+    <button type="button" onclick="resetTimer()" class="px-3 py-2 rounded-xl bg-white/15 text-xs font-bold">Reset</button>
+  </div>
+
+  <dialog id="img-dialog" class="w-[94vw] max-w-md shadow-2xl">
+    <div class="p-5 space-y-3">
+      <div class="flex items-start justify-between gap-3">
+        <div><h3 id="imgd-title" class="text-base font-extrabold text-slate-900"></h3><p id="imgd-current" class="text-xs text-slate-500 break-all"></p></div>
+        <button type="button" onclick="document.getElementById('img-dialog').close()" class="px-3 py-1.5 rounded-lg bg-slate-100 text-xs font-bold">Close</button>
+      </div>
+      <label class="block w-full py-2.5 rounded-xl bg-indigo-600 text-white text-xs font-bold text-center cursor-pointer">Upload image from this device
+        <input type="file" accept="image/*" class="hidden" onchange="uploadExerciseImage(event)"></label>
+      <select id="imgd-lib" onchange="if(this.value)applyImageChoice({type:'repo',file:this.value})" class="w-full border border-slate-300 rounded-xl p-2.5 text-xs bg-white"></select>
+      <div class="flex gap-2"><input id="imgd-url" type="url" placeholder="Or paste an https:// image link" class="flex-1 min-w-0 border border-slate-300 rounded-xl p-2.5 text-xs">
+        <button type="button" onclick="useImageUrl()" class="px-3 rounded-xl bg-slate-100 text-xs font-bold">Use</button></div>
+      <div class="grid grid-cols-2 gap-2">
+        <button type="button" onclick="applyImageChoice(null)" class="py-2.5 rounded-xl bg-slate-100 text-xs font-bold">Back to automatic</button>
+        <button type="button" onclick="applyImageChoice({type:'none'})" class="py-2.5 rounded-xl bg-rose-50 text-rose-700 text-xs font-bold">Show empty holder</button>
+      </div>
+      <p id="imgd-msg" class="text-xs font-semibold text-rose-700 min-h-[1rem]"></p>
+      <p class="text-[11px] text-slate-500">Uploads stay in this browser and are included in your full backup. They are not sent to GitHub.</p>
+    </div>
+  </dialog>
+
+  <dialog id="zoom-dialog">
+    <button type="button" onclick="document.getElementById('zoom-dialog').close()" class="sticky top-2 left-full z-10 mr-2 mb-[-44px] block w-10 h-10 rounded-full bg-slate-900 text-white font-bold" aria-label="Close picture">✕</button>
+    <img id="zoom-img" src="data:," alt="" onclick="this.classList.toggle('zoomed')">
+  </dialog>
+
 <script>
 /* ================= CORE STORAGE & FAST HELPERS ================= */
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { alert("Browser storage is full. Try removing old high-res items or downloading a backup."); } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { alert("Browser storage is full or blocked. Download a backup, then remove old photos."); return false; } },
   del(k) { try { localStorage.removeItem(k); } catch (e) {} }
 };
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -555,7 +604,7 @@ let PROFILE = Object.assign({}, DEFAULT_PROFILE, store.get("tp_profile", {}));
 
 function calcAge(dob) {
   if (!dob) return 54;
-  const b = new Date(dob), n = new Date();
+  const b = new Date(dob + "T00:00:00"), n = new Date();
   let a = n.getFullYear() - b.getFullYear();
   if (n.getMonth() < b.getMonth() || (n.getMonth() === b.getMonth() && n.getDate() < b.getDate())) a--;
   return Math.max(18, Math.min(100, a));
@@ -576,82 +625,231 @@ function calcMetabolics() {
   return { age: a, currentW: w, bmr, tdee, targetKcal, proteinG, lost, kneeRelief };
 }
 
-/* ================= CACHED GITHUB FUZZY IMAGE ENGINE ================= */
+/* ---------- Generic image with fallback (used by meal photos) ---------- */
+const PLACEHOLDER = "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 240"><rect width="400" height="240" fill="#e2e8f0"/><text x="200" y="125" font-family="sans-serif" font-size="16" fill="#64748b" text-anchor="middle">Photo unavailable</text></svg>');
+function photoFail(el) { el.onerror = null; el.src = PLACEHOLDER; }
+const photoImg = (url, alt, cls) => '<img src="' + esc(url) + '" loading="lazy" decoding="async" alt="' + esc(alt) + '" class="' + cls + '" onerror="photoFail(this)">';
+
+/* ================= EXERCISE IMAGE LIBRARY (GITHUB + MANUAL UPLOADS) ================= */
 const REPO = {
   base: "https://raw.githubusercontent.com/Toncho-Tonchev/THP/main/",
-  api: "https://api.github.com/repos/Toncho-Tonchev/THP/contents/?ref=main",
-  threshold: 0.5, ttl: 6 * 3600 * 1000
+  api: "https://api.github.com/repos/Toncho-Tonchev/THP/git/trees/main?recursive=1",
+  threshold: 0.8, ttl: 6 * 3600 * 1000
 };
 const IMG_EXT = /\.(png|jpe?g|gif|webp|avif)$/i;
-const PLACEHOLDER = "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 240"><rect width="400" height="240" fill="#e2e8f0"/><text x="200" y="125" font-family="sans-serif" font-size="16" fill="#64748b" text-anchor="middle">Joint-Safe Exercise Visual</text></svg>');
-let repoState = store.get("tp_repo_imgs", { t: 0, files: [] });
-let repoStatus = repoState.files.length ? "cached list" : "not loaded yet";
-const imgMatchCache = new Map();
+// Built-in copy of the library file list, so images still connect if GitHub's API is busy or rate-limited.
+const SEED_FILES = [
+  "Band External Rotations Exercise Guide.png", "Banded Hamstring Curls Guide.png", "Bench Hip Thrust_ Step-by-Step Guide.png",
+  "Bird-Dog Hold Exercise Guide.png", "Bodyweight Glute Bridge Holds Infographic.png", "Chest-Supported Dumbbell Row Guide.png",
+  "Dead Bug Core Exercise Guide.png", "Floor Dumbbell Press Guide.png", "Hands-and-Knees Cat-Cow Flow Guide.png",
+  "Isometric Bridge Hold Exercise Guide.png", "Low Box Step-Ups Fitness Guide.png", "Neutral-Grip Bench Row Guide.png",
+  "Quadruped Thoracic Rotation Guide.png", "Resistance Band Pull-Apart Guide.png", "Standing Ankle and Calf Mobility Guide.png",
+  "Standing Resistance Band Pull-Apart Guide (Light).png", "Standing Resistance Band Pull-Apart Guide.png",
+  "Suitcase Carry March Fitness Infographic.png", "Supine Arm Angles Exercise Guide.png", "Supine Diaphragmatic Belly Breathing.png"
+];
+// Matches checked by looking at each picture. Used when the exercise title and filename differ.
+const CURATED_IMAGES = {
+  "Supine Diaphragmatic Belly Breathing": "Supine Diaphragmatic Belly Breathing",
+  "Diaphragmatic breathing": "Supine Diaphragmatic Belly Breathing",
+  "Supine belly breathing": "Supine Diaphragmatic Belly Breathing",
+  "Bodyweight Glute Bridge Holds": "Bodyweight Glute Bridge Holds Infographic",
+  "Glute Bridge": "Bodyweight Glute Bridge Holds Infographic",
+  "Hands-and-Knees Cat-Cow Flow": "Hands-and-Knees Cat-Cow Flow Guide",
+  "Gentle Cat-Cow": "Hands-and-Knees Cat-Cow Flow Guide",
+  "Bench Hip Thrust (Glute Bridge)": "Bench Hip Thrust_ Step-by-Step Guide",
+  "Chest-Supported Dumbbell Row": "Chest-Supported Dumbbell Row Guide",
+  "Dead Bug (Core Anti-Extension)": "Dead Bug Core Exercise Guide",
+  "Supine Floor W-to-Y Slide": "Supine Arm Angles Exercise Guide",
+  "Light Band Pull-Apart": "Standing Resistance Band Pull-Apart Guide (Light)",
+  "Quadruped Thoracic Rotations": "Quadruped Thoracic Rotation Guide",
+  "Floor Dumbbell Press": "Floor Dumbbell Press Guide",
+  "Resistance Band Pull-Apart": "Resistance Band Pull-Apart Guide",
+  "Suitcase Carry March": "Suitcase Carry March Fitness Infographic",
+  "Wall Ankle Mobilization": "Standing Ankle and Calf Mobility Guide",
+  "Low Box Step-Ups": "Low Box Step-Ups Fitness Guide",
+  "Banded Hamstring Curls": "Banded Hamstring Curls Guide",
+  "Bird-Dog Hold": "Bird-Dog Hold Exercise Guide",
+  "Bird-Dog Reach": "Bird-Dog Hold Exercise Guide",
+  "Neutral-Grip Bench Row": "Neutral-Grip Bench Row Guide",
+  "Isometric Bridge Hold": "Isometric Bridge Hold Exercise Guide",
+  "Band External Rotations": "Band External Rotations Exercise Guide"
+};
+const normKey = s => String(s == null ? "" : s).toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+const CURATED = {};
+Object.keys(CURATED_IMAGES).forEach(k => { CURATED[normKey(k)] = normKey(CURATED_IMAGES[k]); });
+const NAME_FILLER = new Set(["guide", "exercise", "exercises", "infographic", "fitness", "the", "a", "an", "and", "of", "in", "gentle", "comfortable"]);
+function nameTokens(s) {
+  return String(s || "").replace(IMG_EXT, "").toLowerCase().replace(/step[\s_-]*by[\s_-]*step/g, " ")
+    .split(/[^\p{L}\p{N}]+/u).filter(t => t && !NAME_FILLER.has(t))
+    .map(t => t.length > 3 && t.endsWith("s") && !t.endsWith("ss") ? t.slice(0, -1) : t);
+}
+function nameScore(title, file) {
+  const base = file.split("/").pop();
+  const variants = [title, String(title).replace(/\([^)]*\)/g, " ")];
+  const f = nameTokens(base), fj = f.join("");
+  let best = 0;
+  variants.forEach(v => {
+    const t = nameTokens(v); if (!t.length || !f.length) return;
+    if (t.join("") === fj) { best = 1; return; }
+    const set = new Set(f), hit = new Set(t.filter(x => set.has(x))).size;
+    best = Math.max(best, (2 * hit) / (new Set(t).size + set.size));
+  });
+  return best;
+}
 
-function imgFail(el) {
-  let q = []; try { q = JSON.parse(el.dataset.fb || "[]"); } catch (e) {}
-  const next = q.shift();
-  if (next) { el.dataset.fb = JSON.stringify(q); el.src = next; } else { el.style.display = "none"; }
-}
-function imgChain(list, alt, cls) {
-  const clean = list.filter(Boolean);
-  return '<img src="' + esc(clean[0] || PLACEHOLDER) + '" loading="lazy" data-fb="' + esc(JSON.stringify(clean.slice(1))) + '" alt="' + esc(alt) + '" class="' + cls + '" onerror="imgFail(this)">';
-}
-function normName(s, stripExt) {
-  s = String(s == null ? "" : s);
-  if (stripExt) s = s.replace(IMG_EXT, "");
-  return s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
-}
-function bigramDice(a, b) {
-  if (a === b) return a ? 1 : 0;
-  if (a.length < 2 || b.length < 2) return 0;
-  const m = new Map();
-  for (let i = 0; i < a.length - 1; i++) { const g = a.slice(i, i + 2); m.set(g, (m.get(g) || 0) + 1); }
-  let hit = 0;
-  for (let i = 0; i < b.length - 1; i++) { const g = b.slice(i, i + 2), c = m.get(g) || 0; if (c > 0) { hit++; m.set(g, c - 1); } }
-  return (2 * hit) / ((a.length - 1) + (b.length - 1));
-}
-function titleVariants(t) {
-  t = String(t || ""); const v = [normName(t)], outside = t.replace(/\([^)]*\)/g, " ");
-  if (outside.trim() && outside !== t) v.push(normName(outside));
-  (t.match(/\(([^)]*)\)/g) || []).forEach(p => v.push(normName(p.slice(1, -1))));
-  return v.filter(Boolean);
-}
-function exSources(ex) {
-  const cacheKey = (ex.title || "") + "|" + (ex.img || "") + "|" + repoState.t;
-  if (imgMatchCache.has(cacheKey)) return imgMatchCache.get(cacheKey);
-  const custom = /^https?:/i.test(ex.img || "") && !/images\.unsplash\.com/.test(ex.img);
+let repoState = store.get("tp_repo_imgs", null);
+if (!repoState || !Array.isArray(repoState.files) || !repoState.files.length) repoState = { t: 0, files: SEED_FILES.slice() };
+let repoStatus = repoState.t ? "cached list" : "built-in list";
+let imgMap = store.get("tp_img_map", {});          // manual assignments
+const uploadedImgs = new Map();                    // images uploaded from this device (kept in IndexedDB)
+const imgMatchCache = new Map();
+const brokenImgs = new Set();
+
+const repoUrl = f => REPO.base + f.split("/").map(encodeURIComponent).join("/");
+// A .webp copy is preferred over a .png with the same name because it loads much faster.
+const extRank = f => /\.webp$/i.test(f) ? 3 : /\.avif$/i.test(f) ? 2 : /\.jpe?g$/i.test(f) ? 1 : 0;
+function autoMatch(ex) {
+  const key = normKey(ex.title), own = ex.img && !/^(https?|data):/i.test(ex.img) ? normKey(ex.img.replace(IMG_EXT, "")) : "";
+  const stem = f => normKey(f.split("/").pop().replace(IMG_EXT, ""));
+  const pick = test => repoState.files.filter(test).sort((a, b) => extRank(b) - extRank(a))[0];
+  let file = (own && pick(f => stem(f) === own)) || pick(f => stem(f) === key);
+  if (!file && CURATED[key]) file = pick(f => stem(f) === CURATED[key]);
+  if (file) return { file, score: 1 };
   let best = { file: null, score: 0 };
-  if (!custom && repoState.files.length) {
-    const own = ex.img && !/^https?:/i.test(ex.img) ? normName(ex.img, true) : "";
-    const variants = titleVariants(ex.title);
-    repoState.files.forEach(f => {
-      const n = normName(f, true); let s = 0;
-      if (own && n === own) s = 1; else variants.forEach(v => { s = Math.max(s, bigramDice(v, n)); });
-      if (s > best.score) best = { file: f, score: s };
-    });
+  repoState.files.forEach(f => {
+    const s = nameScore(ex.title, f);
+    if (s > best.score || (s === best.score && best.file && extRank(f) > extRank(best.file))) best = { file: f, score: s };
+  });
+  return best.score >= REPO.threshold ? best : { file: null, score: best.score };
+}
+function exImage(ex) {
+  const key = normKey(ex.title), m = imgMap[key];
+  if (m) {
+    if (m.type === "upload" && uploadedImgs.has(key)) return { urls: [uploadedImgs.get(key)], label: "Uploaded from device", manual: true };
+    if (m.type === "repo") return { urls: [repoUrl(m.file)], label: m.file, manual: true };
+    if (m.type === "url") return { urls: [m.url], label: "Custom link", manual: true };
+    if (m.type === "none") return { urls: [], label: "No image (your choice)", manual: true };
   }
-  const hit = !!best.file && best.score >= REPO.threshold;
-  const urls = [hit ? REPO.base + encodeURIComponent(best.file) : null, ex.img, ex.fb, PLACEHOLDER].filter(Boolean);
-  const res = { urls: [...new Set(urls)], match: best, hit, custom };
+  const cacheKey = key + "|" + (ex.img || "");
+  if (imgMatchCache.has(cacheKey)) return imgMatchCache.get(cacheKey);
+  let res;
+  if (/^https?:/i.test(ex.img || "") && !/images\.unsplash\.com/.test(ex.img)) res = { urls: [ex.img], label: "Custom link in exercise" };
+  else {
+    const a = autoMatch(ex);
+    res = a.file ? { urls: [repoUrl(a.file)], label: a.file } : { urls: [], label: "No matching image" };
+  }
   imgMatchCache.set(cacheKey, res);
   return res;
 }
+// The placeholder sits underneath; a picture covers it only after it loads, so a broken icon never shows.
+function imgHolder(ex, num) {
+  const url = exImage(ex).urls.find(u => !brokenImgs.has(u));
+  return '<div class="ex-media">' +
+    '<div class="ex-ph"><span class="text-2xl" aria-hidden="true">🖼️</span><strong>' + esc(ex.title) + '</strong><span>No image yet</span></div>' +
+    (url ? '<img src="' + esc(url) + '" alt="' + esc(ex.title) + '" loading="lazy" decoding="async" onload="this.classList.add(\'ok\')" onerror="imgFail(this)" onclick="zoomImage(this)">' : '') +
+    '</div>' +
+    '<div class="flex items-center justify-between gap-2 px-3 py-2 border-b border-slate-100">' +
+    '<span class="text-[11px] font-semibold text-slate-500">' + esc([num, url ? "Tap picture to enlarge" : ""].filter(Boolean).join(" • ")) + '</span>' +
+    '<button type="button" class="ex-edit" data-title="' + esc(ex.title) + '" data-img="' + esc(ex.img || "") + '" onclick="openImageDialog(this.dataset.title,this.dataset.img)">' + (url ? "Change image" : "Add image") + '</button>' +
+    '</div>';
+}
+function imgFail(el) { brokenImgs.add(el.getAttribute("src")); el.remove(); }
+function zoomImage(el) {
+  const d = document.getElementById("zoom-dialog"), i = document.getElementById("zoom-img");
+  i.src = el.src; i.alt = el.alt; i.classList.remove("zoomed"); d.showModal();
+}
+
 function loadRepoImages(force) {
-  if (!force && repoState.files.length && Date.now() - repoState.t < REPO.ttl) { renderImgStatus(); return; }
+  if (force) brokenImgs.clear();
+  if (!force && repoState.t && Date.now() - repoState.t < REPO.ttl) { renderImgStatus(); return; }
   repoStatus = "scanning GitHub…"; renderImgStatus();
-  fetch(REPO.api).then(r => r.json()).then(list => {
-    if (!Array.isArray(list)) throw new Error("API limit or invalid folder");
-    repoState = { t: Date.now(), files: list.filter(x => x && x.type === "file" && IMG_EXT.test(x.name)).map(x => x.name) };
-    imgMatchCache.clear();
+  fetch(REPO.api).then(r => r.json()).then(data => {
+    const files = ((data && data.tree) || []).filter(x => x.type === "blob" && IMG_EXT.test(x.path)).map(x => x.path);
+    if (!data || !Array.isArray(data.tree)) throw new Error("GitHub limit reached or library unavailable");
+    const changed = files.join("|") !== repoState.files.join("|");
+    repoState = { t: Date.now(), files };
     store.set("tp_repo_imgs", repoState); repoStatus = "synced with GitHub";
-    renderWorkoutsHub(); renderImgStatus();
-  }).catch(e => { repoStatus = "offline/cached (" + e.message + ")"; renderImgStatus(); });
+    if (changed) { imgMatchCache.clear(); renderWorkoutsHub(); }
+    renderImgStatus();
+  }).catch(e => { repoStatus = "using saved list (" + e.message + ")"; renderImgStatus(); });
+}
+
+/* Uploaded images are stored in IndexedDB, which holds far more than localStorage. */
+let imgDbPromise = null;
+function imgDb() {
+  if (!imgDbPromise) imgDbPromise = new Promise((ok, no) => {
+    const r = indexedDB.open("thp_images", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("img");
+    r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
+  });
+  return imgDbPromise;
+}
+function idbWrite(fn) {
+  return imgDb().then(db => new Promise((ok, no) => {
+    const tx = db.transaction("img", "readwrite"); fn(tx.objectStore("img"));
+    tx.oncomplete = ok; tx.onerror = tx.onabort = () => no(tx.error);
+  }));
+}
+function loadUploadedImages() {
+  imgDb().then(db => {
+    const req = db.transaction("img").objectStore("img").openCursor();
+    req.onsuccess = () => {
+      const c = req.result;
+      if (c) { uploadedImgs.set(c.key, c.value); c.continue(); }
+      else if (uploadedImgs.size) { renderWorkoutsHub(); renderImgStatus(); }
+    };
+  }).catch(() => {});
+}
+
+let imgTarget = null;
+function openImageDialog(title, img) {
+  imgTarget = { title, img, key: normKey(title) };
+  const cur = exImage({ title, img });
+  document.getElementById("imgd-title").textContent = title;
+  document.getElementById("imgd-current").textContent = "Current: " + cur.label + (cur.manual ? " (set by you)" : " (automatic)");
+  document.getElementById("imgd-lib").innerHTML = '<option value="">Choose a library image…</option>' +
+    repoState.files.slice().sort().map(f => '<option value="' + esc(f) + '">' + esc(f) + '</option>').join("");
+  document.getElementById("imgd-url").value = "";
+  document.getElementById("imgd-msg").textContent = "";
+  document.getElementById("img-dialog").showModal();
+}
+function applyImageChoice(choice) {
+  const k = imgTarget.key;
+  if (choice) imgMap[k] = choice; else delete imgMap[k];
+  if (!choice || choice.type !== "upload") { uploadedImgs.delete(k); idbWrite(s => s.delete(k)).catch(() => {}); }
+  store.set("tp_img_map", imgMap); brokenImgs.clear(); imgMatchCache.clear();
+  document.getElementById("img-dialog").close();
+  renderWorkoutsHub(); renderImgStatus();
+}
+function useImageUrl() {
+  const u = document.getElementById("imgd-url").value.trim();
+  if (!/^https:\/\//i.test(u)) { document.getElementById("imgd-msg").textContent = "Please paste a link that starts with https://"; return; }
+  applyImageChoice({ type: "url", url: u });
+}
+function readCompressed(file, maxDim, quality, done, fail) {
+  const url = URL.createObjectURL(file), im = new Image();
+  im.onload = () => {
+    const k = Math.min(1, maxDim / Math.max(im.width, im.height));
+    const cv = document.createElement("canvas"); cv.width = Math.round(im.width * k); cv.height = Math.round(im.height * k);
+    const g = cv.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(im, 0, 0, cv.width, cv.height);
+    URL.revokeObjectURL(url); done(cv.toDataURL("image/jpeg", quality));
+  };
+  im.onerror = () => { URL.revokeObjectURL(url); fail(); };
+  im.src = url;
+}
+function uploadExerciseImage(ev) {
+  const file = ev.target.files && ev.target.files[0]; ev.target.value = ""; if (!file) return;
+  const msg = document.getElementById("imgd-msg"), k = imgTarget.key;
+  msg.textContent = "Saving image…";
+  readCompressed(file, 1536, 0.82, data => {
+    idbWrite(s => s.put(data, k)).then(() => { uploadedImgs.set(k, data); applyImageChoice({ type: "upload" }); })
+      .catch(() => { msg.textContent = "This browser could not save the image (private mode or storage full)."; });
+  }, () => { msg.textContent = "This file could not be read. Please use a JPG, PNG or WebP image."; });
 }
 
 /* ================= WORKOUT DATA (4-DAY CORRECTIVE + 3-DAY BODYWEIGHT) ================= */
 const U = id => "https://images.unsplash.com/photo-" + id + "?auto=format&fit=crop&w=800&q=75";
-const IMG = {
+const IMG = {   // legacy keys kept so older saved plans stay compatible; stock photos are no longer shown for exercises
   fit: U("1517838277536-f5f99be501cd"), row: U("1581009146145-b5ef050c2e1e"), core: U("1518611012118-696072aa579a"),
   press: U("1534438327276-14e5300c3a48"), band: U("1598971639058-fab3c3109a00"), carry: U("1476480862126-209bfaa8edc8"),
   step: U("1434682881908-b43d0467b798"), ham: U("1540497077202-7c8a3999166f")
@@ -837,6 +1035,336 @@ const WEEKLY_BODYWEIGHT = [
   }
 ];
 
+/* ================= EXERCISE INSTRUCTIONS (PLAIN ENGLISH) ================= */
+// h(names, purpose, equipment, starting position, how to do it, avoid, safety)
+const HELP = {};
+const h = (names, purpose, equipment, start, how, avoid, safety) => names.split("|").forEach(n => { HELP[normKey(n)] = { purpose, equipment, start, how, avoid, safety }; });
+// 4-Day warm-ups
+h("Supine Diaphragmatic Belly Breathing", "Breathing and lower-back relaxation", "Mat", "Lie on your back with knees bent and feet flat. Put one hand on your chest and one on your belly.", ["Breathe in through your nose for about 4 seconds and let your belly rise.", "Breathe out slowly for about 6 seconds and let your belly fall.", "Keep the hand on your chest almost still."], "Do not force big breaths or lift your shoulders.", "If you feel dizzy, breathe normally until it passes.");
+h("Bodyweight Glute Bridge Holds", "Glutes and back of the thighs", "Mat", "Lie on your back, knees bent, feet flat and hip-width apart, arms by your sides.", ["Push through your heels and lift your hips until shoulders, hips and knees make a straight line.", "Squeeze your buttocks for 2 seconds.", "Lower slowly and repeat."], "Do not lift so high that your lower back arches.", "Lower your hips if you feel back or knee pain, or cramp in the thigh.");
+h("Hands-and-Knees Cat-Cow Flow", "Spine mobility", "Mat", "On hands and knees, hands under shoulders and knees under hips.", ["Breathe in and let your belly lower gently while you look slightly forward.", "Breathe out and round your upper back toward the ceiling.", "Move slowly between the two."], "Do not push into the end of either position.", "Put a folded towel under your knees if they are tender.");
+h("Supine Floor W-to-Y Slide", "Shoulders and upper back", "Mat", "Lie on your back, knees bent. Put your arms on the floor with elbows bent, making a W shape.", ["Slide your arms slowly up toward a Y shape.", "Stop where it is still comfortable.", "Slide back down to the W."], "Do not force your arms to stay on the floor or arch your back.", "Stop before any shoulder pinch. A small movement is enough.");
+h("Light Band Pull-Apart", "Upper back and posture", "Light resistance band", "Stand tall, feet hip-width apart. Hold the band in front of your chest with arms almost straight.", ["Pull your hands apart and squeeze your shoulder blades together.", "Pause for 1 second.", "Return slowly."], "Do not shrug, lean back or let the band snap back.", "Check the band for tears before use and keep it away from your face.");
+h("Quadruped Thoracic Rotations", "Upper-back rotation", "Mat", "On hands and knees. Place one hand lightly behind your head.", ["Turn your elbow down toward the opposite wrist.", "Then turn it up toward the ceiling, following it with your eyes.", "Spend about half the time on each side."], "Do not shift your hips or pull on your neck.", "Pad your knees and move only in a comfortable range.");
+h("Wall Ankle Mobilization", "Ankle mobility and calves", "Wall", "Stand facing a wall with hands on it. Put one foot about 10 cm from the wall, the other further back.", ["Keep your front heel down and bend your knee toward the wall, over the middle toes.", "Return to the start.", "Do about 10 slow movements, then change legs."], "Do not lift the heel or let the knee fall inward.", "Move your foot closer to the wall if the stretch is too strong.");
+h("Supported Side-to-Side Leg Swings", "Hip mobility and balance", "Wall or sturdy bench", "Stand tall facing a wall or bench and hold it with both hands.", ["Shift your weight to one leg.", "Swing the other leg gently across your body and out to the side, about 12 times.", "Change legs."], "Do not swing high or twist your upper body.", "Keep your swings small if your balance, hip or back is uncomfortable.");
+h("Standing Hamstring Heel Curls", "Back of the thighs and knees", "Wall for balance (optional)", "Stand tall, feet hip-width apart. Hold a wall if you wish.", ["Bend one knee and bring the heel toward your buttock.", "Lower it with control.", "Alternate legs."], "Do not jump, rush or arch your back.", "Only bend the knee as far as is comfortable.");
+h("Bird-Dog Reach", "Core and back stability", "Mat", "On hands and knees with a flat back.", ["Reach one arm forward and the opposite leg back.", "Hold for 3 seconds, keeping your hips level.", "Return and change sides."], "Do not lift the leg above hip height or let your back sag.", "If balance is hard, move only the leg or only the arm.");
+h("Below-Shoulder Arm Circles", "Shoulder warm-up", "None", "Stand tall with arms out to the sides, a little below shoulder height.", ["Make small circles forward for half the time.", "Make small circles backward for the rest."], "Do not raise your arms above your shoulders or shrug.", "Lower your arms or rest if you feel pinching.");
+h("Standing Hip Hinge Rehearsal", "Learning to bend from the hips", "None", "Stand with feet hip-width apart, knees soft, hands on the front of your thighs.", ["Push your hips back and slide your hands down your thighs, back flat.", "Stop when you feel a gentle stretch behind the thighs.", "Squeeze your buttocks to stand up."], "Do not round your back or turn it into a squat.", "Make the movement smaller if your back feels it.");
+// 4-Day main exercises
+h("Bench Hip Thrust (Glute Bridge)", "Glutes and back of the thighs", "Bench and mat", "Sit on the floor with your upper back against the long side of a stable bench, knees bent, feet flat and hip-width apart.", ["Push through your heels and lift your hips until your body is level from shoulders to knees.", "Squeeze your buttocks for 2 seconds.", "Lower slowly."], "Do not push with your toes, arch your back or throw your head back.", "Make sure the bench cannot slide. Look forward with your chin slightly tucked.");
+h("Chest-Supported Dumbbell Row", "Upper back", "Incline bench and 4–6 kg dumbbells", "Set the bench at a low angle. Lie chest-down with feet on the floor and arms hanging, one dumbbell in each hand.", ["Pull the dumbbells toward your hips, elbows close to your body.", "Squeeze your shoulder blades for 1 second.", "Lower for 3 seconds."], "Do not lift your chest off the bench, shrug or swing the weights.", "Check the bench is locked. Pick up and put down the weights with bent knees.");
+h("Dead Bug (Core Anti-Extension)", "Deep stomach muscles", "Mat", "Lie on your back, arms pointing to the ceiling, hips and knees bent to 90 degrees.", ["Press your lower back gently into the mat.", "Slowly reach one arm back and the opposite leg out, without touching the floor.", "Return and change sides."], "Do not let your lower back lift or hold your breath.", "Reach less far if your back arches.");
+h("Floor Dumbbell Press", "Chest and back of the arms", "Mat and 5–8 kg dumbbells", "Lie on your back, knees bent, a dumbbell in each hand above your chest, elbows slightly out from your sides.", ["Lower slowly until your upper arms touch the floor.", "Pause for 1 second.", "Press up until your arms are straight but not locked."], "Do not bounce your elbows or flare them straight out.", "Get the weights into place one at a time, close to your body. Stop if a shoulder hurts.");
+h("Resistance Band Pull-Apart", "Upper back and posture", "Light resistance band", "Stand tall, feet hip-width apart, band held at chest height with arms almost straight.", ["Pull the band apart toward your chest.", "Squeeze your shoulder blades for 1 second.", "Return slowly."], "Do not shrug or push your ribs forward.", "Check the band for damage and keep it away from your face.");
+h("Suitcase Carry March", "Side stomach muscles and hips", "One 6–8 kg dumbbell", "Stand tall holding one dumbbell at your side, like a suitcase.", ["Keep your shoulders level.", "March slowly on the spot, lifting each foot comfortably.", "Do all the time on one side, then change hands."], "Do not lean to either side or lift your knees sharply.", "Hold a wall with your free hand if unsteady. Bend your knees to lift the weight.");
+h("Low Box Step-Ups", "Front of the thighs and glutes", "Low sturdy step, 15–20 cm", "Stand facing the step. Place your whole foot on it.", ["Push through the heel of the top foot and stand up on the step.", "Step down slowly over 3 seconds.", "Finish one leg, then change."], "Do not push off the back foot or let your knee fall inward.", "Use a step that cannot move and hold a wall if needed. Choose a lower step if knees hurt.");
+h("Banded Hamstring Curls", "Back of the thighs", "Light band anchored low", "Anchor the band low to something solid. Lie face down and loop the other end around one ankle.", ["Bend your knee and bring your heel toward your buttock.", "Hold for 1 second.", "Lower for 3 seconds. Finish one leg, then change."], "Do not jerk the band or lift your hips.", "Check the anchor and band first. Stop if the back of your thigh cramps.");
+h("Bird-Dog Hold", "Core and back endurance", "Mat", "On hands and knees, hands under shoulders and knees under hips, back flat.", ["Straighten one arm forward and the opposite leg back to hip height.", "Hold for 3 seconds while breathing.", "Return and change sides."], "Do not lift higher than your hips or twist your body.", "Fold the mat under your knees if they are sensitive.");
+h("Neutral-Grip Bench Row", "Middle back", "Incline bench and 5–7 kg dumbbells", "Lie chest-down on an incline bench, arms hanging, palms facing each other.", ["Pull the dumbbells toward your ribs.", "Squeeze your shoulder blades for 1 second.", "Lower for 3 seconds."], "Do not lift your chest, jerk the weights or shrug.", "Check the bench is locked and keep your head in line with your back.");
+h("Isometric Bridge Hold", "Glute and hip endurance", "Mat", "Lie on your back, knees bent, feet flat and hip-width apart.", ["Push through your heels and lift your hips into a straight line.", "Hold while breathing calmly.", "Lower slowly when the time ends."], "Do not hold your breath or arch your lower back.", "Come down early if you feel back pain or cramp.");
+h("Band External Rotations", "Shoulder stabilising muscles (rotator cuff)", "Light band and small rolled towel", "Anchor the band at elbow height and stand side-on. Hold it with the hand further away, elbow bent to 90 degrees, towel between elbow and ribs.", ["Turn your forearm outward, away from your belly.", "Return slowly.", "Finish one side, then turn around and change arms."], "Do not drop the towel, shrug or twist your body.", "Use a very light band and stop before any pain.");
+// 4-Day cool-downs
+h("Easy room walk & slow nasal breathing", "Recovery", "None", "Stand tall in a clear space.", ["Walk slowly.", "Breathe in and out through your nose if comfortable."], "Do not rush.", "Sit down if you feel dizzy.");
+h("Supine knee-to-chest gentle rock", "Lower-back relaxation", "Mat", "Lie on your back with knees bent.", ["Bring one or both knees gently toward your chest, holding behind the thighs.", "Rock a little from side to side."], "Do not pull hard or lift your head.", "Hold behind the thigh, not on the knee, if knees are sensitive.");
+h("Doorway gentle chest opener (below shoulder height)", "Chest stretch", "Doorway", "Stand in a doorway with your forearm or hand on the frame, below shoulder height.", ["Step forward slightly or turn away until you feel a light stretch.", "Breathe slowly. Change sides halfway through."], "Do not push hard or raise your arm above the shoulder.", "Ease off at once if the front of the shoulder hurts.");
+h("Slow shoulder rolls backward", "Shoulder and neck relaxation", "None", "Stand or sit tall, arms relaxed.", ["Lift your shoulders a little, move them back, then down.", "Repeat slowly."], "Do not roll fast or force large circles.", "Make the circles smaller if anything clicks painfully.");
+h("Cross-body gentle posterior shoulder stretch", "Back-of-shoulder stretch", "None", "Stand or sit tall.", ["Bring one arm across your chest, below shoulder height.", "Support it above the elbow with your other hand and hold.", "Change sides."], "Do not pull on the elbow joint or twist your body.", "Stop if you feel a pinch in the front of the shoulder.");
+h("Diaphragmatic breathing|Supine belly breathing", "Breathing and relaxation", "Mat or chair", "Lie on your back with knees bent, or sit comfortably. Rest a hand on your belly.", ["Breathe in through your nose and feel your belly rise.", "Breathe out slowly and let it fall."], "Do not force deep breaths.", "Get up slowly afterward.");
+h("Gentle standing calf stretch on wall|Wall calf stretch", "Calf stretch", "Wall", "Face a wall with both hands on it. Step one foot back.", ["Keep the back heel down and the back leg straight.", "Bend the front knee until you feel a gentle calf stretch.", "Hold, then change legs."], "Do not bounce or turn the back foot outward.", "Shorten your step if the stretch is strong.");
+h("Seated figure-4 outer hip stretch|Seated glute stretch", "Buttock and outer-hip stretch", "Sturdy chair", "Sit tall on a chair. Rest one ankle on the opposite thigh.", ["Lean forward a little from your hips with a straight back.", "Hold, then change sides."], "Do not push down on the raised knee.", "If your knee or hip hurts, rest the foot on the floor, crossed in front, or skip this stretch.");
+h("Slow nasal recovery breathing|Relaxed nasal breathing|Slow breathing", "Recovery breathing", "None", "Sit or stand comfortably with relaxed shoulders.", ["Breathe in slowly through your nose.", "Breathe out even more slowly."], "Do not hold your breath.", "Breathe normally if you feel light-headed.");
+h("Easy walk around room|Gentle room walk|Gentle walk", "Recovery", "None", "Stand tall in a clear space.", ["Walk at an easy pace, arms relaxed."], "Do not speed up.", "Hold a wall or chair if you feel unsteady.");
+h("Gentle neck side-tilt release (no pulling)", "Neck relaxation", "None", "Sit or stand tall.", ["Tilt your ear slowly toward your shoulder until you feel a light stretch.", "Hold, return, and change sides."], "Do not pull your head with your hand or roll your neck.", "Stop if you feel dizziness, tingling or arm pain.");
+// 3-Day warm-ups
+h("March in Place & Shoulder Rolls", "Whole-body warm-up", "None", "Stand tall, feet hip-width apart, near a wall if you need support.", ["First half: march gently on the spot and swing your arms.", "Second half: stand still and roll your shoulders slowly backward."], "Do not stamp, lift knees high or tense your neck.", "Slow down if you cannot talk comfortably.");
+h("Comfortable Hip Circles & Heel Raises", "Hips, ankles and calves", "Wall or chair for support", "Stand tall holding a wall or sturdy chair.", ["First half: hands on support, move your hips in small circles, changing direction.", "Second half: rise onto your toes, then lower your heels slowly."], "Do not make big circles or drop onto your heels.", "Keep holding the support if balance is difficult.");
+h("Easy March & Scapular Squeezes", "Posture warm-up", "None", "Stand tall with arms relaxed.", ["First half: march gently on the spot.", "Second half: draw your shoulder blades back and together, then relax."], "Do not shrug or arch your lower back.", "Use a gentle squeeze only.");
+h("Hip & Ankle Circles", "Hip and ankle mobility", "Wall or chair for support", "Stand tall holding a wall or sturdy chair.", ["First half: make small hip circles in both directions.", "Second half: raise your heels, then circle one ankle at a time."], "Do not rush or let go while on one leg.", "You can do the ankle circles sitting down.");
+h("Light March & Shoulder Rolls", "Circulation warm-up", "None", "Stand tall in a clear space.", ["First half: march lightly on the spot.", "Second half: roll your shoulders smoothly backward."], "Do not hunch or hold your breath.", "March more slowly if your knees feel it.");
+h("Low Knee Lifts & Gentle Trunk Turns", "Core and balance warm-up", "Wall for support (optional)", "Stand tall, feet hip-width apart.", ["First half: march, lifting your knees a little.", "Second half: feet still, turn your upper body gently left and right."], "Do not twist quickly or force the turn.", "Hold a wall during knee lifts if unsteady; keep turns small if your back is stiff.");
+// 3-Day main exercises
+h("Comfortable Shallow Box/Bodyweight Squat", "Thighs and glutes", "None (sturdy chair optional)", "Stand with feet shoulder-width apart, toes slightly out. A sturdy chair may be placed behind you.", ["Push your hips back and bend your knees a little, as if starting to sit.", "Keep your chest up and knees in line with your toes.", "Push through your heels to stand up."], "Do not go deep, let knees fall inward or drop onto the chair.", "Stay above any painful or clicking point. Skip it if your knees hurt.");
+h("Wall Push-Up", "Chest, arms and core", "Wall", "Face a wall at arm's length. Put your hands on it at chest height, slightly wider than your shoulders.", ["Keep your body straight from head to heels.", "Bend your elbows and bring your chest toward the wall.", "Push back to the start."], "Do not sag at the hips or flare your elbows straight out.", "Wear non-slip shoes. Stand closer to the wall to make it easier.");
+h("Glute Bridge", "Glutes, knee and back support", "Mat", "Lie on your back, knees bent, feet flat and hip-width apart, arms by your sides.", ["Squeeze your buttocks and lift your hips.", "Pause for 2 seconds.", "Lower for 2 seconds."], "Do not arch your lower back or push through your toes.", "Lift less high if you feel your back, and stop for sharp pain.");
+h("Dead Bug – Short Heel Slide", "Deep stomach muscles", "Mat", "Lie on your back, knees bent, feet flat, head resting down.", ["Gently tighten your stomach.", "Slide one heel away slowly, only while your back stays still.", "Slide it back and change legs."], "Do not arch your back, lift your head or hold your breath.", "Make the slide shorter if you feel your back working.");
+h("Gentle Cat-Cow", "Spine mobility", "Mat or chair", "On hands and knees, or sitting on a chair with hands on your thighs.", ["Breathe out and gently round your back.", "Breathe in and return to a flat back."], "Do not force the movement or drop your head back.", "Use the chair version if kneeling or wrists are uncomfortable.");
+h("Comfortable-Range Wall Slides", "Posture and middle back", "Wall", "Stand with your back against a wall, feet a little forward, knees soft, elbows bent by your sides.", ["Slide your arms slowly up the wall.", "Stop where it is still pain-free.", "Slide back down."], "Do not force your arms back or overhead, or arch your back.", "Stop immediately before any shoulder pinch. Staying below shoulder height is fine.");
+h("Bird Dog – Short Reach", "Core and back balance", "Mat or wall", "On hands and knees with a flat back, or standing with hands on a wall.", ["Slide one foot back and the opposite hand forward a short way.", "Hold for 2 seconds with hips level.", "Return and change sides."], "Do not arch your back or tip your hips.", "Move only the leg or only the arm if balance is hard.");
+h("Side-Lying Straight Leg Raise", "Outer hip, helps knee alignment", "Mat", "Lie on your side, bottom knee bent, top leg straight in line with your body. Rest your head on your arm.", ["Point your toes forward.", "Lift the top leg about 20–30 cm.", "Lower slowly. Finish one side, then turn over."], "Do not roll your hips back or swing the leg.", "Lift lower if your hip or back is uncomfortable.");
+h("Supported Single-Leg Balance", "Balance, ankles and knees", "Wall or sturdy counter", "Stand tall beside a wall or counter, fingertips touching it.", ["Lift one foot a little off the floor.", "Balance with a soft standing knee and look straight ahead.", "Change legs."], "Do not lock your knee or lean on the other leg.", "Clear the floor around you and hold on firmly whenever needed.");
+h("Standing Glute Hip Extension", "Glutes", "Wall for balance", "Stand tall facing a wall, hands on it.", ["Keep one leg straight and move it back about 15 cm by squeezing your buttock.", "Hold for 1 second.", "Return slowly. Finish one side, then change."], "Do not lean forward or arch your lower back.", "Keep the movement small.");
+// 3-Day cool-downs
+h("Easy walking & slow breathing", "Recovery", "None", "Stand tall in a clear space.", ["Walk slowly and let your breathing settle."], "Do not stop suddenly and rush to sit or lie down.", "Rest if you feel dizzy.");
+h("Gentle chest opener", "Chest stretch", "None", "Stand or sit tall, arms low by your sides, palms forward.", ["Move your shoulders gently back until you feel a light stretch across the chest.", "Breathe slowly."], "Do not arch your back or force your arms behind you.", "Stop if the shoulder pinches.");
+h("Short-stance standing hip-flexor stretch", "Front-of-hip stretch", "Wall or chair for support", "Stand with one foot a short step behind the other, holding a support.", ["Tuck your hips slightly under.", "Bend both knees a little until you feel a stretch at the front of the back hip.", "Hold, then change sides."], "Do not arch your back or take a long lunge.", "Keep the knee bend shallow.");
+
+function helpFor(title) { return HELP[normKey(title)] || null; }
+const list = a => '<ol class="list-decimal list-outside pl-5 space-y-1">' + a.map(x => "<li>" + esc(x) + "</li>").join("") + "</ol>";
+
+/* ================= WORKOUT TIMERS ================= */
+// Programs that show timers. Add "corrective" to this list to switch them on for the 4-Day plan too.
+const TIMER_PROGRAMS = ["weekly"];
+const REST_CHOICES = [0, 30, 45, 60, 75, 90, 105, 120];
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+function parseSeconds(text) {
+  const m = String(text || "").match(/(\d+(?:\.\d+)?)\s*(seconds?|secs?|s|minutes?|mins?|m)\b/i);
+  return m ? Math.round(+m[1] * (/^m/i.test(m[2]) ? 60 : 1)) : 0;
+}
+const fmtDuration = s => s < 60 ? s + " sec" : s % 60 ? Math.floor(s / 60) + " min " + (s % 60) + " sec" : (s / 60) + " min";
+const fmtClock = s => Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+
+let timerSettings = store.get("tp_timer_cfg", {});
+let timer = null;   // only one timer runs at a time
+let tickHandle = null, audioCtx = null, audioNodes = [], wakeLock = null;
+const cfgKey = (tid, it) => tid.split(":")[0] + "|" + it.section + "|" + normKey(it.title);
+function timerCfg(tid, it) {
+  const c = timerSettings[cfgKey(tid, it)] || {};
+  const rest = c.rest != null ? c.rest : it.rest;
+  return {
+    dur: clamp(Math.round(+c.dur || it.seconds || 30), 5, 900),
+    pre: clamp(Math.round(+c.pre || 3), 1, 5),
+    rest: rest ? clamp(Math.round(rest), 30, 120) : 0
+  };
+}
+function findItem(tid) {
+  const [sKey, k] = tid.split("|"), program = sKey.split(":")[0], date = sKey.slice(program.length + 1);
+  const sessions = program === "corrective" ? PLAN.days : WEEKLY_BODYWEIGHT;
+  const session = sessions.find((s, i) => dateKeyFmt(sessionDateObj(s, i)) === date) ||
+    sessions.find((s, i) => sessionDateObj(s, i).getDay() === new Date(date + "T00:00:00").getDay());
+  const dash = k.lastIndexOf("-"), section = k.slice(0, dash), i = +k.slice(dash + 1);
+  return session && sessionItems(session, section)[i] != null ? { sKey, k, it: itemModel(session, section, i) } : null;
+}
+function setTimerCfg(tid, field, value) {
+  const f = findItem(tid); if (!f) return;
+  const key = cfgKey(tid, f.it), next = Object.assign({}, timerCfg(tid, f.it));
+  const n = parseInt(value, 10);
+  if (!isNaN(n)) next[field] = n;
+  timerSettings[key] = next; timerSettings[key] = timerCfg(tid, f.it);
+  store.set("tp_timer_cfg", timerSettings);
+  if (timer && timer.id === tid) resetTimer();
+  renderWorkoutsHub();
+}
+function applyToSession(field, value) {
+  if (value === "") return;
+  const s = currentSessions()[curSessionIdx];
+  const sKey = sessionCheckKey(dateKeyFmt(sessionDateObj(s, curSessionIdx)));
+  ["warmup", "exercise", "cooldown"].forEach(section => sessionItems(s, section).forEach((x, i) => {
+    const it = itemModel(s, section, i), tid = sKey + "|" + section + "-" + i;
+    const next = Object.assign({}, timerCfg(tid, it)); next[field] = +value;
+    timerSettings[cfgKey(tid, it)] = next;
+  }));
+  store.set("tp_timer_cfg", timerSettings);
+  if (timer) resetTimer();
+  renderWorkoutsHub();
+}
+
+function buildPhases(it, cfg) {
+  const p = [];
+  if (!it.seconds) {   // repetition-based: rest timer only, no invented work duration
+    p.push({ type: "rest", sec: cfg.rest, label: "Rest", final: true });
+    return p;
+  }
+  for (let set = 1; set <= it.sets; set++) {
+    for (let side = 1; side <= it.sides; side++) {
+      const tag = [it.sets > 1 ? "Set " + set + " of " + it.sets : "", it.sides > 1 ? "Side " + side + " of 2" : ""].filter(Boolean).join(" • ");
+      p.push({ type: "pre", sec: cfg.pre, label: "Get ready" + (tag ? " • " + tag : "") });
+      p.push({ type: "work", sec: cfg.dur, label: "Go" + (tag ? " • " + tag : ""), completes: set === it.sets && side === it.sides });
+    }
+    if (cfg.rest && set < it.sets) p.push({ type: "rest", sec: cfg.rest, label: "Rest before set " + (set + 1) });
+  }
+  if (cfg.rest) p.push({ type: "rest", sec: cfg.rest, label: "Rest", final: true });
+  return p;
+}
+const totalOf = p => p.reduce((a, x) => a + x.sec, 0);
+function doneAt(p) { let t = 0; for (const x of p) { t += x.sec; if (x.completes) return t; } return null; }
+const elapsedNow = () => !timer ? 0 : (timer.pausedAt != null ? timer.pausedAt : (Date.now() - timer.startAt) / 1000);
+function position() {
+  let t = elapsedNow(), start = 0;
+  for (let i = 0; i < timer.phases.length; i++) {
+    const ph = timer.phases[i];
+    if (t < start + ph.sec) return { ph, left: Math.max(0, Math.ceil(start + ph.sec - t - 0.05)), frac: (t - start) / ph.sec };
+    start += ph.sec;
+  }
+  return null;
+}
+
+/* ---------- Sounds: scheduled ahead on the audio clock so they stay on time ---------- */
+const SOUNDS = {
+  tick: [[880, 0, 0.12]],                                   // -3, -2, -1
+  go: [[1320, 0, 0.55]],                                    // zero: start
+  warn: [[620, 0, 0.18], [620, 0.28, 0.18]],                // 10 seconds left
+  end: [[784, 0, 0.18], [988, 0.2, 0.18], [1175, 0.4, 0.5]] // finished
+};
+function soundEvents(phases) {
+  const ev = []; let start = 0;
+  phases.forEach(ph => {
+    const end = start + ph.sec;
+    const countIn = () => { for (let k = Math.min(3, ph.sec); k >= 1; k--) ev.push([end - k, "tick"]); ev.push([end, "go"]); };
+    if (ph.type === "pre") countIn();
+    if (ph.type === "work") { if (ph.sec > 10) ev.push([end - 10, "warn"]); ev.push([end, "end"]); }
+    // A rest that ends a rest-only or final timer counts you back in. Other rests lead into "Get ready".
+    if (ph.type === "rest" && ph.final) countIn();
+    start = end;
+  });
+  return ev;
+}
+function ensureAudio() {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return null;
+  if (!audioCtx) {
+    audioCtx = new AC();
+    try { if (navigator.audioSession) navigator.audioSession.type = "transient"; } catch (e) {}
+  }
+  if (audioCtx.state !== "running") audioCtx.resume().then(scheduleSounds).catch(() => {});
+  return audioCtx;
+}
+function cancelSounds() { audioNodes.forEach(o => { try { o.stop(); o.disconnect(); } catch (e) {} }); audioNodes = []; }
+function scheduleSounds() {
+  cancelSounds();
+  if (!timer || timer.pausedAt != null || !audioCtx || audioCtx.state !== "running") return;
+  const now = elapsedNow(), base = audioCtx.currentTime;
+  soundEvents(timer.phases).forEach(([at, name]) => {
+    if (at < now - 0.15) return;
+    SOUNDS[name].forEach(([freq, offset, len]) => {
+      const t = base + Math.max(0, at - now) + offset, o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.frequency.value = freq;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.5, t + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+      o.connect(g); g.connect(audioCtx.destination); o.start(t); o.stop(t + len + 0.02);
+      audioNodes.push(o);
+    });
+  });
+}
+function keepAwake(on) {
+  if (on && !wakeLock && navigator.wakeLock && !document.hidden) {
+    navigator.wakeLock.request("screen").then(l => {
+      wakeLock = l; l.addEventListener("release", () => { wakeLock = null; });
+      if (!timer || timer.pausedAt != null) keepAwake(false);
+    }).catch(() => {});
+  } else if (!on && wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+}
+function saveTimer() { if (timer) store.set("tp_timer_state", timer); else store.del("tp_timer_state"); }
+function runTicker() {
+  clearInterval(tickHandle); tickHandle = null;
+  if (timer && timer.pausedAt == null) tickHandle = setInterval(tickTimer, 200);
+}
+
+function startTimer(tid) {
+  if (timer && timer.id === tid) {
+    if (timer.pausedAt != null) { timer.startAt = Date.now() - timer.pausedAt * 1000; timer.pausedAt = null; }
+  } else {
+    if (timer && !confirm("Another timer is active. Stop it and start this one?")) return;
+    const f = findItem(tid); if (!f) return;
+    const cfg = timerCfg(tid, f.it);
+    if (!f.it.seconds && !cfg.rest) return;
+    timer = { id: tid, title: f.it.title, phases: buildPhases(f.it, cfg), startAt: Date.now(), pausedAt: null, marked: false };
+  }
+  ensureAudio(); scheduleSounds(); keepAwake(true); saveTimer(); runTicker(); paintTimers();
+}
+function pauseTimer() {
+  if (!timer || timer.pausedAt != null) return;
+  timer.pausedAt = elapsedNow(); cancelSounds(); keepAwake(false); saveTimer(); runTicker(); paintTimers();
+}
+function resetTimer() {
+  if (!timer) return;
+  timer = null; cancelSounds(); keepAwake(false); saveTimer(); runTicker(); paintTimers();
+}
+let finishedTimer = null;
+function tickTimer() {
+  if (!timer) return;
+  const t = elapsedNow(), mark = doneAt(timer.phases);
+  if (mark != null && !timer.marked && t >= mark - 0.05) {
+    timer.marked = true; saveTimer();
+    const [sKey, k] = timer.id.split("|");
+    toggleSessionItem(sKey, k, true);
+    if (!timer) return;
+  }
+  if (t >= totalOf(timer.phases)) {
+    finishedTimer = { id: timer.id, rest: timer.phases.length === 1 && timer.phases[0].type === "rest" };
+    timer = null; audioNodes = []; keepAwake(false); saveTimer(); runTicker();   // let the last sound finish
+  }
+  paintTimers();
+}
+
+function timerPanel(tid, it) {
+  const cfg = timerCfg(tid, it), a = "'" + tid + "'";
+  const sel = (field, label, options) => '<label class="block text-[10px] font-bold uppercase tracking-wider text-slate-500">' + label +
+    '<select data-cfg="' + field + '" onchange="setTimerCfg(' + a + ',\'' + field + '\',this.value)" class="mt-1 w-full border border-slate-300 rounded-lg p-2 text-xs font-semibold text-slate-800 bg-white normal-case">' + options + '</select></label>';
+  const opt = (v, label, cur) => '<option value="' + v + '"' + (v === cur ? " selected" : "") + '>' + label + '</option>';
+  const rests = REST_CHOICES.includes(cfg.rest) ? REST_CHOICES : REST_CHOICES.concat(cfg.rest).sort((x, y) => x - y);
+  const restSel = sel("rest", "Rest time", rests.map(v => opt(v, v ? fmtDuration(v) : "No rest", cfg.rest)).join(""));
+  const preSel = sel("pre", "Pre-start", [1, 2, 3, 4, 5].map(v => opt(v, v + " sec", cfg.pre)).join(""));
+  const durInput = '<div class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Duration (sec)' +
+    '<div class="mt-1 flex items-stretch gap-1">' +
+    '<button type="button" data-cfg="dur" aria-label="5 seconds less" onclick="setTimerCfg(' + a + ',\'dur\',' + (cfg.dur - 5) + ')" class="w-8 shrink-0 rounded-lg bg-white border border-slate-300 text-sm">−</button>' +
+    '<input data-cfg="dur" type="number" inputmode="numeric" min="5" max="900" value="' + cfg.dur + '" onchange="setTimerCfg(' + a + ',\'dur\',this.value)" class="w-full min-w-0 border border-slate-300 rounded-lg p-2 text-xs font-semibold text-slate-800 text-center">' +
+    '<button type="button" data-cfg="dur" aria-label="5 seconds more" onclick="setTimerCfg(' + a + ',\'dur\',' + (cfg.dur + 5) + ')" class="w-8 shrink-0 rounded-lg bg-white border border-slate-300 text-sm">+</button></div></div>';
+  return '<div class="timer rounded-2xl border border-indigo-200 bg-indigo-50/60 p-3 space-y-3" data-tid="' + tid + '" data-timed="' + (it.seconds ? 1 : 0) + '" data-idle="' + (it.seconds ? cfg.dur : cfg.rest) + '">' +
+    '<div class="flex items-center justify-between gap-3">' +
+      '<div class="min-w-0"><p class="t-label text-[11px] font-bold uppercase tracking-wider text-indigo-700"></p>' +
+      '<p class="t-time text-4xl font-extrabold tabular-nums text-slate-900" role="timer"></p></div>' +
+      '<div class="flex flex-wrap justify-end gap-2">' +
+        '<button type="button" onclick="startTimer(' + a + ')" class="t-start px-4 py-2.5 rounded-xl bg-indigo-600 text-white text-xs font-bold disabled:opacity-40"></button>' +
+        '<button type="button" onclick="pauseTimer()" class="t-stop px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold">Stop</button>' +
+        '<button type="button" onclick="finishedTimer=null;if(timer&&timer.id===' + a + ')resetTimer();else paintTimers()" class="t-reset px-3 py-2.5 rounded-xl bg-white border border-slate-300 text-xs font-bold">Reset</button>' +
+      '</div>' +
+    '</div>' +
+    '<div class="h-1.5 rounded-full bg-white overflow-hidden"><div class="t-bar h-full bg-indigo-600" style="width:0%"></div></div>' +
+    (it.seconds ? '<div class="grid grid-cols-3 gap-2">' + durInput + preSel + restSel + '</div>'
+      : '<div class="grid grid-cols-2 gap-2 items-end">' + restSel + '<p class="text-[11px] text-slate-500">Counted in repetitions, so there is no exercise countdown. Use this timer for your rest between sets.</p></div>') +
+    '</div>';
+}
+function paintTimers() {
+  const pos = timer ? position() : null;
+  document.querySelectorAll(".timer").forEach(el => {
+    const mine = timer && timer.id === el.dataset.tid && pos, timed = el.dataset.timed === "1", idle = +el.dataset.idle;
+    const ended = !mine && finishedTimer && finishedTimer.id === el.dataset.tid;
+    const running = mine && timer.pausedAt == null;
+    const q = c => el.querySelector(c);
+    const text = (c, v) => { const n = q(c); if (n.textContent !== v) n.textContent = v; };
+    text(".t-label", mine ? (running ? "" : "Stopped • ") + pos.ph.label : ended ? (finishedTimer.rest ? "Rest over" : "Finished ✓") : timed ? "Exercise timer" : "Rest timer");
+    text(".t-time", mine ? (pos.ph.type === "pre" ? "-" + pos.left : fmtClock(pos.left)) : ended ? "0:00" : fmtClock(idle));
+    text(".t-start", mine ? "Resume" : timed ? "Start" : "Start rest");
+    q(".t-start").hidden = !!running; q(".t-start").disabled = !timed && !idle;
+    q(".t-stop").hidden = !running; q(".t-reset").hidden = !mine && !ended;
+    q(".t-bar").style.width = mine ? Math.round(clamp(pos.frac, 0, 1) * 100) + "%" : ended ? "100%" : "0%";
+    el.querySelectorAll("[data-cfg]").forEach(n => { n.disabled = !!mine; });
+    el.classList.toggle("ready", !!mine && pos.ph.type === "pre");
+    el.classList.toggle("resting", !!mine && pos.ph.type === "rest");
+  });
+  const bar = document.getElementById("timer-bar");
+  bar.hidden = !pos;
+  document.body.classList.toggle("has-timer", !!pos);
+  if (pos) {
+    document.getElementById("tb-title").textContent = timer.title;
+    document.getElementById("tb-label").textContent = (timer.pausedAt != null ? "Stopped • " : "") + pos.ph.label;
+    document.getElementById("tb-time").textContent = pos.ph.type === "pre" ? "-" + pos.left : fmtClock(pos.left);
+    document.getElementById("tb-toggle").textContent = timer.pausedAt != null ? "Resume" : "Stop";
+  }
+}
+function toggleBarTimer() { if (!timer) return; if (timer.pausedAt != null) startTimer(timer.id); else pauseTimer(); }
+// Restore a timer after the page was closed or reloaded by the phone.
+function restoreTimer() {
+  timer = null; clearInterval(tickHandle); cancelSounds();
+  const t = store.get("tp_timer_state", null);
+  if (t && Array.isArray(t.phases) && t.id) {
+    const over = t.pausedAt == null ? (Date.now() - t.startAt) / 1000 - totalOf(t.phases) : 0;
+    if (over < 600) { timer = t; runTicker(); tickTimer(); keepAwake(!!timer && timer.pausedAt == null); }
+    else store.del("tp_timer_state");
+  }
+  paintTimers();
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden || !timer) return;
+  tickTimer();
+  if (timer && timer.pausedAt == null) { keepAwake(true); if (audioCtx) { ensureAudio(); scheduleSounds(); } }
+});
+// Browsers only allow sound after a tap, so re-enable it on the first touch after a reload.
+document.addEventListener("pointerdown", () => { if (timer && timer.pausedAt == null && (!audioCtx || audioCtx.state !== "running")) { ensureAudio(); scheduleSounds(); } });
+
 /* ================= UNIFIED WORKOUT HUB LOGIC ================= */
 let PLAN = store.get("tp_plan", null) || JSON.parse(JSON.stringify(DEFAULT_PLAN));
 let activeProgram = store.get("tp_active_prog", "corrective"); // 'corrective' | 'weekly'
@@ -871,24 +1399,32 @@ function toggleSessionItem(sKey, itemKey, checked) {
   all[sKey] = all[sKey] || {};
   if (checked) all[sKey][itemKey] = true; else delete all[sKey][itemKey];
   store.set("tp_weekly_logs", all);
-  // Keep the Daily Tracker in sync in both directions.
-  const parts = sKey.split(":");
-  const rawDate = parts.slice(1).join(":");
-  const program = parts[0];
-  const sessions = program === "corrective" ? PLAN.days : WEEKLY_BODYWEIGHT;
-  const session = sessions.find((item, idx) =>
-    sessionCheckKey(dateKeyFmt(sessionDateObj(item, idx))) === sKey
-  );
-  const cnt = session ? countSessionProgress(session, sKey, all) : { complete: false };
-  if (rawDate) {
-    const tLog = store.get("tp_log", {});
-    const entry = Object.assign({ knee: 1, back: 1, shoulder: 1, stiff: 1 }, tLog[rawDate] || {});
-    if (cnt.complete) entry.routine = "Completed Day Routine";
-    else if (entry.routine === "Completed Day Routine") entry.routine = "";
-    tLog[rawDate] = entry;
-    store.set("tp_log", tLog);
-  }
+  syncTrackerRoutine(sKey, all);
   renderWorkoutsHub();
+}
+// Keeps the Daily Tracker in step with the check-offs, without overwriting what was typed there.
+function syncTrackerRoutine(sKey, all) {
+  const date = sKey.slice(sKey.indexOf(":") + 1);
+  if (!date) return;
+  // Both programs can share a date, so look at each of them.
+  const complete = ["corrective", "weekly"].some(program => {
+    const sessions = program === "corrective" ? PLAN.days : WEEKLY_BODYWEIGHT;
+    return sessions.some((s, i) => dateKeyFmt(sessionDateObj(s, i)) === date && countSessionProgress(s, program + ":" + date, all).complete);
+  });
+  if (selDate === date && debounceTimer) saveFormNow();
+  const tLog = getLog(), entry = tLog[date];
+  if (complete) {
+    if (entry && entry.routine === "Completed Day Routine") return;
+    tLog[date] = Object.assign({ knee: 1, back: 1, shoulder: 1, stiff: 1 }, entry || {}, { routine: "Completed Day Routine", autoRoutine: entry ? "entry" : "new" });
+  } else {
+    if (!entry || !entry.autoRoutine) return;           // never remove something entered by hand
+    if (entry.autoRoutine === "new" && !entry.walk && !entry.weight && !entry.steps && !entry.apple &&
+        ["knee", "back", "shoulder", "stiff"].every(p => (+entry[p] || 1) === 1)) delete tLog[date];
+    else { entry.routine = ""; delete entry.autoRoutine; }
+  }
+  store.set("tp_log", tLog);
+  if (selDate === date) loadForm();
+  renderCalendar(); renderHistoryAndChart(); renderMilestones();
 }
 function countSessionProgress(s, sKey, allLogs) {
   const log = (allLogs || getSessionChecks())[sKey] || {};
@@ -901,11 +1437,88 @@ function countSessionProgress(s, sKey, allLogs) {
   return { done, total, complete: total > 0 && done >= total };
 }
 
+/* ---------- Unified exercise card (both programs, all three sections) ---------- */
+const openHelp = new Set();
+function toggleHelp(el, k) { if (el.open) openHelp.add(k); else openHelp.delete(k); }
+function sessionItems(s, section) {
+  if (section === "warmup") return s.warmup || [];
+  if (section === "exercise") return s.exercises || [];
+  return s.cooldown || ["Easy walk & nasal breathing – 1 min", "Gentle pain-free mobility stretch – 1 min"];
+}
+// Turns a warm-up, main exercise or cool-down line into one common shape.
+function itemModel(s, section, i) {
+  const raw = sessionItems(s, section)[i], rx = (section === "exercise" && raw.rx) || {};
+  let title, timeText;
+  if (section === "cooldown") {
+    const parts = String(raw).split(/\s+[–—-]\s+/);
+    timeText = parts.length > 1 ? parts.pop() : ""; title = parts.join(" – ");
+  } else { title = raw.title; timeText = section === "warmup" ? (raw.time || "1 Min") : (rx.reps || ""); }
+  const info = helpFor(title) || {};
+  const seconds = parseSeconds(timeText);
+  const sides = /(each side|per side|each leg|\/\s*side|\/\s*leg)/i.test(timeText) ? 2 : 1;
+  const sets = section === "exercise" ? Math.max(1, Math.min(10, parseInt(rx.sets || "3", 10) || 1)) : 1;
+  return {
+    raw, rx, title, section, seconds, sides, sets,
+    img: (raw && raw.img) || "",
+    purpose: section === "exercise" ? [info.purpose, raw.badge].filter(Boolean).join(" • ") || "Joint-safe strength" : info.purpose || (section === "warmup" ? s.warmupTitle || "Warm-up" : "Cool-down and recovery"),
+    equipment: (section === "exercise" && raw.equipment) || info.equipment || "None",
+    setsReps: section === "exercise" ? (rx.sets || "3") + " sets × " + (rx.reps || "10") : "1 round" + (sides === 2 ? " • both sides" : ""),
+    duration: seconds ? fmtDuration(seconds) + (sides === 2 ? " per side" : "") : "",
+    rest: section === "exercise" ? parseSeconds(rx.rest || "60s") || 0 : 0,
+    steps: section === "cooldown" ? (info.how || []) : (raw.steps || []),
+    safety: section === "warmup" ? raw.safety || "Move gently." : "",
+    info: info.start ? info : null
+  };
+}
+function itemCard(s, sKey, section, i, on) {
+  const it = itemModel(s, section, i), k = section + "-" + i, tid = sKey + "|" + k, ex = it.raw;
+  const timed = TIMER_PROGRAMS.includes(sKey.split(":")[0]);
+  const cfg = timed ? timerCfg(tid, it) : null;
+  const restSec = timed ? cfg.rest : it.rest;
+  const duration = timed && it.seconds ? fmtDuration(cfg.dur) + (it.sides === 2 ? " per side" : "") : it.duration;
+  const fact = (label, value, wide) => '<div class="rounded-xl bg-slate-50 border border-slate-100 px-3 py-2' + (wide ? " col-span-2" : "") + '"><dt class="text-[10px] font-bold uppercase tracking-wider text-slate-400">' + label + '</dt><dd class="text-xs font-semibold text-slate-800">' + esc(value) + '</dd></div>';
+  const checks = ((section === "exercise" && ex.checks) || []).map(ch =>
+    '<span class="inline-block px-2.5 py-1 rounded-lg text-[11px] font-medium ' + (ch.ok ? "bg-emerald-50 text-emerald-900 border border-emerald-200" : "bg-rose-50 text-rose-900 border border-rose-200") + '">' +
+    '<strong>' + (ch.ok ? "✓ " : "✕ ") + esc(ch.title) + ':</strong> ' + esc(ch.text) + '</span>').join("");
+  const info = it.info;
+  const more = info ? '<details class="group rounded-xl border border-indigo-100 bg-white"' + (openHelp.has(tid) ? " open" : "") + ' ontoggle="toggleHelp(this,\'' + tid + '\')">' +
+    '<summary class="cursor-pointer select-none px-3 py-2.5 text-xs font-bold text-indigo-700">Read full instructions</summary>' +
+    '<div class="px-3 pb-3 space-y-2 text-sm text-slate-700">' +
+      '<p><strong>Starting position:</strong> ' + esc(info.start) + '</p>' +
+      '<div><strong>How to do it:</strong>' + list(info.how) + '</div>' +
+      '<p><strong>Avoid:</strong> ' + esc(info.avoid) + '</p>' +
+      '<p class="rounded-lg bg-amber-50 text-amber-950 p-2"><strong>Safety:</strong> ' + esc(info.safety) + '</p>' +
+    '</div></details>' : "";
+  const done = '<label class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border cursor-pointer font-bold text-xs shrink-0 ' + (on ? "bg-emerald-600 text-white border-emerald-600" : "bg-slate-50 text-slate-700 border-slate-300 hover:bg-slate-100") + '">' +
+    '<input type="checkbox" class="w-4 h-4 accent-emerald-600" ' + (on ? "checked" : "") + ' onchange="toggleSessionItem(\'' + sKey + '\',\'' + k + '\',this.checked)">' +
+    '<span>' + (on ? "Completed ✓ (undo)" : "Mark Done") + '</span></label>';
+  return '<article class="bg-white border-2 ' + (on ? "border-emerald-400" : "border-slate-200") + ' rounded-3xl overflow-hidden shadow-sm flex flex-col min-w-0">' +
+    '<div class="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-5 py-3">' +
+      '<h5 class="text-base sm:text-lg font-extrabold min-w-0 flex-1 basis-40 ' + (on ? "line-through text-emerald-800" : "text-slate-900") + '">' + esc(it.title) + '</h5>' + done +
+    '</div>' +
+    imgHolder({ title: it.title, img: it.img }, section === "exercise" ? "Exercise " + (i + 1) : "") +
+    '<div class="p-4 sm:p-5 space-y-3 flex-1">' +
+      '<dl class="grid grid-cols-2 gap-2">' +
+        fact("Purpose / muscles", it.purpose, true) + fact("Equipment", it.equipment, true) +
+        fact("Sets & reps", it.setsReps) + (duration ? fact("Duration", duration) : "") +
+        fact("Rest time", restSec ? fmtDuration(restSec) : "None") +
+        (it.rx.tempo ? fact("Tempo", it.rx.tempo) : "") + (it.rx.load ? fact("Load", it.rx.load) : "") +
+      '</dl>' +
+      (timed ? timerPanel(tid, it) : "") +
+      ((info || it.steps.length) ? '<div class="text-sm text-slate-700 space-y-2">' +
+        (info ? '<p><strong>Starting position:</strong> ' + esc(info.start) + '</p>' : '') +
+        (it.steps.length ? '<div><strong>Step-by-step:</strong>' + list(it.steps) + '</div>' : '') + '</div>' : '') +
+      (checks ? '<div class="flex flex-wrap gap-1.5">' + checks + '</div>' : '') +
+      (it.safety ? '<div class="bg-emerald-50 border border-emerald-100 rounded-xl p-2.5 text-xs text-emerald-900"><strong>✓ Safety:</strong> ' + esc(it.safety) + '</div>' : '') +
+      (section === "exercise" ? '<div class="bg-indigo-50/70 border border-indigo-100 rounded-xl p-2.5 text-xs text-indigo-950"><strong>Why this protects your joints:</strong> ' + esc(ex.why || "Neutral joint alignment.") + '</div>' : '') +
+      more +
+    '</div></article>';
+}
+
 function renderWorkoutsHub() {
   const sessions = currentSessions();
   if (curSessionIdx >= sessions.length) curSessionIdx = 0;
   const isCorr = activeProgram === "corrective";
-
   document.getElementById("prog-btn-corrective").className = "px-3.5 py-2 rounded-xl text-xs font-bold transition " + (isCorr ? "bg-indigo-600 text-white shadow" : "text-slate-300 hover:text-white");
   document.getElementById("prog-btn-weekly").className = "px-3.5 py-2 rounded-xl text-xs font-bold transition " + (!isCorr ? "bg-indigo-600 text-white shadow" : "text-slate-300 hover:text-white");
   document.getElementById("wo-hero-title").textContent = isCorr ? "4-Day Corrective Strength Routine" : "3-Day Bodyweight Strength & Mobility";
@@ -940,70 +1553,16 @@ function renderWorkoutsHub() {
   const log = allLogs[sKey] || {}, c = countSessionProgress(s, sKey, allLogs);
   const fullDateLabel = dObj.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
 
-  // 1. Warm-up 3-Column Interactive Checklist Cards
-  const warmHtml = (s.warmup || []).map((w, i) => {
-    const k = "warmup-" + i, on = !!log[k];
-    const src = exSources({ title: w.title, img: w.img || "", fb: w.fb || IMG.fit });
-    return '<div class="bg-white rounded-2xl border ' + (on ? "border-emerald-400 ring-1 ring-emerald-200" : "border-blue-100") + ' overflow-hidden shadow-sm flex flex-col">' +
-      '<div class="ph h-36 relative overflow-hidden">' + imgChain(src.urls, w.title, "w-full h-full object-cover") +
-      '<span class="absolute top-2 left-2 bg-slate-900/80 text-white text-[11px] font-bold px-2.5 py-1 rounded-lg">' + esc(w.time || "1 Min") + '</span></div>' +
-      '<div class="p-4 space-y-2.5 flex-1 flex flex-col">' +
-        '<div class="flex items-start justify-between gap-2">' +
-          '<h5 class="text-sm font-extrabold ' + (on ? "line-through text-emerald-800" : "text-slate-900") + '">' + esc(w.title) + '</h5>' +
-          '<input type="checkbox" class="w-5 h-5 accent-emerald-600 shrink-0 cursor-pointer" ' + (on ? "checked" : "") + ' onchange="toggleSessionItem(\'' + sKey + '\',\'' + k + '\',this.checked)">' +
-        '</div>' +
-        '<ol class="list-decimal list-inside space-y-1 text-xs text-slate-600">' + (w.steps || []).map(st => "<li>" + esc(st) + "</li>").join("") + '</ol>' +
-        '<div class="mt-auto bg-emerald-50 border border-emerald-100 rounded-xl p-2 text-[11px] text-emerald-900"><strong>✓ Safety:</strong> ' + esc(w.safety || "Move gently.") + '</div>' +
-      '</div></div>';
-  }).join("");
-
-  // 2. Main Exercises (Unified Weekly Workout Checklist + Rich Prescription Style)
-  const exHtml = (s.exercises || []).map((ex, i) => {
-    const k = "exercise-" + i, on = !!log[k];
-    const src = exSources(ex), rx = ex.rx || {};
-    const checks = (ex.checks || []).map(ch =>
-      '<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium ' + (ch.ok ? "bg-emerald-50 text-emerald-900 border border-emerald-200" : "bg-rose-50 text-rose-900 border border-rose-200") + '">' +
-      '<strong>' + (ch.ok ? "✓ " : "✕ ") + esc(ch.title) + ':</strong> ' + esc(ch.text) + '</span>'
-    ).join("");
-    return '<article class="bg-white border-2 ' + (on ? "border-emerald-400 bg-emerald-50/10" : "border-slate-200") + ' rounded-3xl overflow-hidden shadow-sm transition">' +
-      '<div class="grid grid-cols-1 md:grid-cols-[260px_1fr]">' +
-        '<div class="ph min-h-[200px] sm:min-h-[230px] relative overflow-hidden flex items-center justify-center bg-white border-b md:border-b-0 md:border-r border-slate-100">' +
-          imgChain(src.urls, ex.title, "w-full h-full object-contain max-h-64") +
-          '<span class="absolute top-3 left-3 bg-slate-900/80 text-white text-[11px] font-bold px-2.5 py-1 rounded-lg">Exercise ' + (i + 1) + '</span>' +
-        '</div>' +
-        '<div class="p-5 space-y-3.5">' +
-          '<div class="flex flex-wrap items-start justify-between gap-2">' +
-            '<div>' +
-              '<span class="text-[11px] font-bold uppercase tracking-wider text-indigo-600">' + esc(ex.badge || "Joint-Safe Strength") + '</span>' +
-              '<h4 class="text-lg font-extrabold ' + (on ? "line-through text-emerald-800" : "text-slate-900") + '">' + esc(ex.title) + '</h4>' +
-              '<p class="text-xs text-slate-500">' + esc(ex.equipment || "") + '</p>' +
-            '</div>' +
-            '<label class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border cursor-pointer font-bold text-xs ' + (on ? "bg-emerald-600 text-white border-emerald-600" : "bg-slate-50 text-slate-700 border-slate-300 hover:bg-slate-100") + '">' +
-              '<input type="checkbox" class="w-4 h-4 accent-white" ' + (on ? "checked" : "") + ' onchange="toggleSessionItem(\'' + sKey + '\',\'' + k + '\',this.checked)">' +
-              '<span>' + (on ? "Completed ✓" : "Mark Done") + '</span>' +
-            '</label>' +
-          '</div>' +
-          '<div class="flex flex-wrap gap-2 text-xs">' +
-            '<span class="rounded-xl bg-indigo-50 text-indigo-900 px-3 py-1 font-bold">' + esc(rx.sets || "3") + ' sets × ' + esc(rx.reps || "10") + '</span>' +
-            '<span class="rounded-xl bg-slate-100 text-slate-700 px-3 py-1 font-semibold">Rest: ' + esc(rx.rest || "60s") + '</span>' +
-            '<span class="rounded-xl bg-slate-100 text-slate-700 px-3 py-1">Tempo: ' + esc(rx.tempo || "Controlled") + '</span>' +
-            '<span class="rounded-xl bg-blue-50 text-blue-800 px-3 py-1 font-semibold">Load: ' + esc(rx.load || "Bodyweight") + '</span>' +
-          '</div>' +
-          '<ol class="list-decimal list-inside space-y-1 text-sm text-slate-700">' + (ex.steps || []).map(st => "<li>" + esc(st) + "</li>").join("") + '</ol>' +
-          (checks ? '<div class="flex flex-wrap gap-1.5 pt-1">' + checks + '</div>' : '') +
-          '<div class="bg-indigo-50/70 border border-indigo-100 rounded-xl p-2.5 text-xs text-indigo-950"><strong>Why this protects your joints:</strong> ' + esc(ex.why || "Neutral joint alignment.") + '</div>' +
-        '</div>' +
-      '</div></article>';
-  }).join("");
-
-  // 3. Cool-down Checklist
-  const coolList = s.cooldown || ["Easy walk & nasal breathing – 1 min", "Gentle pain-free mobility stretch – 1 min"];
-  const coolHtml = coolList.map((cl, i) => {
-    const k = "cooldown-" + i, on = !!log[k];
-    return '<label class="flex items-center gap-3 p-3 rounded-xl border ' + (on ? "border-emerald-300 bg-emerald-50" : "border-slate-200 bg-white") + ' cursor-pointer">' +
-      '<input type="checkbox" class="w-5 h-5 accent-emerald-600 shrink-0" ' + (on ? "checked" : "") + ' onchange="toggleSessionItem(\'' + sKey + '\',\'' + k + '\',this.checked)">' +
-      '<span class="text-sm ' + (on ? "line-through text-emerald-900 font-medium" : "text-slate-700") + '">' + esc(cl) + '</span></label>';
-  }).join("");
+  const grid = section => '<div class="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">' +
+    sessionItems(s, section).map((x, i) => itemCard(s, sKey, section, i, !!log[section + "-" + i])).join("") + '</div>';
+  const timed = TIMER_PROGRAMS.includes(activeProgram);
+  const bulk = (field, label, values, fmt) => '<label class="text-xs font-semibold text-slate-600">' + label +
+    ' <select onchange="applyToSession(\'' + field + '\',this.value)" class="ml-1 border border-slate-300 rounded-lg p-2 text-xs bg-white"><option value="">Choose…</option>' +
+    values.map(v => '<option value="' + v + '">' + fmt(v) + '</option>').join("") + '</select></label>';
+  const timerBox = timed ? '<div class="bg-white border border-indigo-200 rounded-3xl p-5 shadow-sm space-y-2">' +
+    '<h4 class="font-extrabold text-slate-900 text-sm">Timer settings for this whole session</h4>' +
+    '<div class="flex flex-wrap gap-3">' + bulk("pre", "Pre-start", [1, 2, 3, 4, 5], v => v + " sec") + bulk("rest", "Rest time", REST_CHOICES, v => v ? fmtDuration(v) : "No rest") + '</div>' +
+    '<p class="text-xs text-slate-500">You can also change each exercise on its own card. Sounds: short beeps at -3, -2, -1, a long high beep to start, a double beep at 10 seconds left and a three-note chime at the end. Turn your volume up. If your phone is locked or the app is in the background, sounds may not play; the time is still counted correctly. Where supported, the screen is kept on while a timer runs.</p></div>' : '';
 
   document.getElementById("wo-session-container").innerHTML =
     '<div class="bg-white border border-slate-200 rounded-3xl p-5 shadow-sm">' +
@@ -1017,20 +1576,22 @@ function renderWorkoutsHub() {
         '</div>' +
       '</div>' +
       '<div class="mt-3 h-2 bg-slate-100 rounded-full overflow-hidden"><div class="h-full bg-emerald-500 transition-all duration-300" style="width:' + Math.round((c.done / Math.max(1, c.total)) * 100) + '%"></div></div>' +
+    '</div>' + timerBox +
+    '<div class="bg-gradient-to-br from-blue-50 to-indigo-50 border border-blue-200 rounded-3xl p-3 sm:p-5 space-y-3">' +
+      '<h4 class="font-extrabold text-blue-950 text-sm">1. Warm-Up (' + esc(s.warmupTitle || "Joint Prep") + ')</h4>' + grid("warmup") +
     '</div>' +
-    '<div class="bg-gradient-to-br from-blue-50 to-indigo-50 border border-blue-200 rounded-3xl p-5 space-y-3">' +
-      '<div class="flex items-center justify-between"><h4 class="font-extrabold text-blue-950 text-sm">1. Warm-Up (' + esc(s.warmupTitle || "Joint Prep") + ')</h4><span class="text-xs text-blue-700 font-semibold">Check off each minute</span></div>' +
-      '<div class="grid grid-cols-1 md:grid-cols-3 gap-4">' + warmHtml + '</div>' +
-    '</div>' +
-    '<div class="space-y-4"><h4 class="font-extrabold text-slate-900 text-base px-1">2. Main Joint-Safe Exercises</h4>' + exHtml + '</div>' +
-    '<div class="bg-emerald-50/70 border border-emerald-200 rounded-3xl p-5 space-y-2.5">' +
-      '<h4 class="font-extrabold text-emerald-950 text-sm">3. Cool-Down &amp; Recovery</h4>' +
-      '<div class="grid grid-cols-1 md:grid-cols-3 gap-3">' + coolHtml + '</div>' +
+    '<div class="space-y-3"><h4 class="font-extrabold text-slate-900 text-base px-1">2. Main Joint-Safe Exercises</h4>' + grid("exercise") + '</div>' +
+    '<div class="bg-emerald-50/70 border border-emerald-200 rounded-3xl p-3 sm:p-5 space-y-3">' +
+      '<h4 class="font-extrabold text-emerald-950 text-sm">3. Cool-Down &amp; Recovery</h4>' + grid("cooldown") +
     '</div>';
+  paintTimers();
 }
 function resetSingleSession(sKey) {
   if (!confirm("Reset check-offs for this session?")) return;
-  const all = getSessionChecks(); delete all[sKey]; store.set("tp_weekly_logs", all); renderWorkoutsHub();
+  if (timer && timer.id.startsWith(sKey + "|")) resetTimer();
+  finishedTimer = null;
+  const all = getSessionChecks(); delete all[sKey]; store.set("tp_weekly_logs", all);
+  syncTrackerRoutine(sKey, all); renderWorkoutsHub();
 }
 
 /* ================= 7-DAY MEAL PLANNER (SYNCED TO PROFILE KCAL) ================= */
@@ -1054,7 +1615,7 @@ const MEALS = [
  [ m("Cottage Cheese, Berries & Rice Cakes", ["250 g low-fat cottage cheese", "3 whole-grain rice cakes", "1 cup berries, 1 tsp honey"], 36, 70, 12, "Fast, zero-prep morning protein."),
    m("Mediterranean Tuna Potato Salad", ["1 can tuna in spring water", "250 g boiled potatoes", "Cucumber, parsley, lemon, 1 tsp olive oil"], 48, 88, 15, "No raw onion or garlic."),
    m("Thyme Chicken, Rice & Steamed Spinach", ["150 g baked chicken breast", "150 g basmati rice", "Wilted spinach, 1 tsp olive oil"], 50, 80, 18, "Easy evening digestion for deep sleep.") ],
- [ m("Spinach Omelette & Sourdough", ["1 whole egg + 3 egg whites", "Handful baby spinach", "2 slices toast, 1 crisp apple"], 37, 72, 13, "Rich in iron andjoint-supporting amino acids."),
+ [ m("Spinach Omelette & Sourdough", ["1 whole egg + 3 egg whites", "Handful baby spinach", "2 slices toast, 1 crisp apple"], 37, 72, 13, "Rich in iron and joint-supporting amino acids."),
    m("Lean Turkey Sourdough Sandwich", ["2 slices sourdough", "130 g roast turkey breast", "Lettuce, cucumber, 1 orange"], 50, 86, 15, "Portable weekend lunch."),
    m("Lemon Baked Hake & Baby Potatoes", ["170 g hake fillet", "250 g oven-roasted potatoes (1 tsp oil)", "Steamed green beans"], 47, 82, 19, "Biliary-friendly healthy fats.") ],
  [ m("Warm Oat Bowl, Banana & Almond Butter", ["60 g oats", "1 banana, 1 scoop protein", "2 tsp smooth almond butter"], 34, 74, 14, "Measured healthy monounsaturated fat."),
@@ -1089,7 +1650,7 @@ function renderMeals() {
   document.getElementById("meal-cards").innerHTML = day.map((x, i) => {
     const key = WEEK[mealDay] + keys[i], on = !!checks[key];
     return '<div class="bg-white border-2 ' + (on ? "border-emerald-400" : "border-slate-200") + ' rounded-3xl overflow-hidden shadow-sm flex flex-col">' +
-      '<div class="ph h-40 overflow-hidden">' + imgChain([MEAL_IMG[keys[i]]], x.name, "w-full h-full object-cover") + '</div>' +
+      '<div class="ph h-40 overflow-hidden">' + photoImg(MEAL_IMG[keys[i]], x.name, "w-full h-full object-cover") + '</div>' +
       '<div class="p-5 space-y-2.5 flex-1">' +
         '<div class="flex items-start justify-between gap-2">' +
           '<div><span class="text-xs font-bold text-emerald-600 uppercase">' + labels[i] + ' (~' + kc(x) + ' kcal)</span>' +
@@ -1182,17 +1743,19 @@ function scheduleSaveForm() {
   debounceTimer = setTimeout(saveFormNow, 180);
 }
 function saveFormNow() {
-  clearTimeout(debounceTimer);
+  clearTimeout(debounceTimer); debounceTimer = null;
   updateFastBurnSummary();
   const log = getLog();
   // Preserve other data stored on this date (for example workout section details).
-  log[selDate] = Object.assign({}, log[selDate] || {}, readForm());
+  const before = log[selDate] || {};
+  log[selDate] = Object.assign({}, before, readForm());
+  if (log[selDate].routine !== before.routine) delete log[selDate].autoRoutine;   // chosen by hand
   store.set("tp_log", log);
   const msg = document.getElementById("save-msg"); msg.style.opacity = 1;
   clearTimeout(fadeTimer); fadeTimer = setTimeout(() => { msg.style.opacity = 0; }, 1400);
   renderCalendar(); renderHistoryAndChart(); renderMilestones();
 }
-function pickDate(v) { if (!v) return; selDate = v; const d = new Date(v + "T00:00:00"); calY = d.getFullYear(); calM = d.getMonth(); loadForm(); renderCalendar(); }
+function pickDate(v) { if (!v) return; if (debounceTimer) saveFormNow(); selDate = v; const d = new Date(v + "T00:00:00"); calY = d.getFullYear(); calM = d.getMonth(); loadForm(); renderCalendar(); }
 function calMove(n) { calM += n; if (calM < 0) { calM = 11; calY--; } if (calM > 11) { calM = 0; calY++; } renderCalendar(); }
 
 function renderCalendar() {
@@ -1214,9 +1777,12 @@ function renderCalendar() {
 function computeRollingAverages(log) {
   const dates = Object.keys(log).sort();
   const rolling = {};
+  const dayNum = d => Date.parse(d + "T00:00:00Z") / 864e5;
+  let from = 0;
   dates.forEach((d, idx) => {
+    while (dayNum(d) - dayNum(dates[from]) > 6) from++;   // calendar days, not the last 7 entries
     const win = [];
-    for (let j = Math.max(0, idx - 6); j <= idx; j++) if (log[dates[j]].weight) win.push(+log[dates[j]].weight);
+    for (let j = from; j <= idx; j++) if (log[dates[j]].weight) win.push(+log[dates[j]].weight);
     rolling[d] = win.length ? Math.round((win.reduce((a, b) => a + b, 0) / win.length) * 10) / 10 : null;
   });
   return { dates, rolling };
@@ -1224,7 +1790,8 @@ function computeRollingAverages(log) {
 
 function renderHistoryAndChart() {
   const log = getLog(), { dates, rolling } = computeRollingAverages(log);
-  const lastRoll = dates.length ? rolling[dates[dates.length - 1]] : null;
+  const lastWeighIn = dates.filter(d => log[d].weight).pop();
+  const lastRoll = lastWeighIn ? rolling[lastWeighIn] : null;
   document.getElementById("rolling-avg-val").textContent = lastRoll ? lastRoll + " kg" : "— kg";
 
   // SVG Trend Sparkline
@@ -1255,8 +1822,8 @@ function renderHistoryAndChart() {
 
   document.getElementById("hist-body").innerHTML = dates.length ? dates.slice().reverse().map(d => {
     const l = log[d], rAvg = rolling[d];
-    return '<tr class="border-b border-slate-100 hover:bg-slate-50 cursor-pointer" onclick="pickDate(\'' + d + '\')">' +
-      '<td class="py-2.5 pr-3 font-bold text-slate-800">' + d + '</td>' +
+    return '<tr class="border-b border-slate-100 hover:bg-slate-50 cursor-pointer" onclick="pickDate(\'' + esc(d) + '\')">' +
+      '<td class="py-2.5 pr-3 font-bold text-slate-800">' + esc(d) + '</td>' +
       '<td class="pr-3">' + (l.weight ? '<strong>' + esc(l.weight) + ' kg</strong> <span class="text-xs text-indigo-600">(7d: ' + rAvg + ')</span>' : '–') + '</td>' +
       '<td class="pr-3 text-xs">' + (l.knee || 1) + ' / ' + (l.back || 1) + ' / ' + (l.shoulder || 1) + ' / ' + (l.stiff || 1) + '</td>' +
       '<td class="pr-3 text-xs">' + esc([l.walk && "Walk: " + l.walk, l.routine && l.routine].filter(Boolean).join(" • ") || "–") + '</td>' +
@@ -1431,7 +1998,7 @@ function renderPhotoStudio() {
       (p ? '<button onclick="deletePhoto(\'' + s.key + '\')" class="text-xs text-rose-600 font-bold hover:underline">Remove</button>' : '') + '</div>' +
       '<div class="relative h-64 rounded-xl bg-slate-200 overflow-hidden flex items-center justify-center">' +
         (p && p.dataUrl
-          ? '<img src="' + p.dataUrl + '" alt="' + esc(s.label) + '" class="w-full h-full object-cover ' + (PROFILE.privacyBlur ? "privacy-blur" : "") + '">' +
+          ? '<img src="' + esc(p.dataUrl) + '" alt="' + esc(s.label) + '" class="w-full h-full object-cover ' + (PROFILE.privacyBlur ? "privacy-blur" : "") + '">' +
             '<div class="absolute bottom-2 left-2 right-2 bg-slate-900/85 backdrop-blur text-white px-3 py-1.5 rounded-lg text-xs flex justify-between font-bold">' +
               '<span>📅 ' + esc(p.date) + '</span><span>' + (p.weight ? p.weight + ' kg (' + diffTxt + ')' : '') + '</span></div>'
           : '<span class="text-xs text-slate-500 px-4 text-center">No photo uploaded yet</span>') +
@@ -1447,25 +2014,13 @@ function renderPhotoStudio() {
   }).join("");
 }
 function uploadCompressedPhoto(ev, slotKey) {
-  const file = ev.target.files && ev.target.files[0]; if (!file) return;
-  const reader = new FileReader();
-  reader.onload = e => {
-    const im = new Image();
-    im.onload = () => {
-      const maxDim = 720;
-      let w = im.width, h = im.height;
-      if (w > maxDim || h > maxDim) { if (w > h) { h = Math.round(h * maxDim / w); w = maxDim; } else { w = Math.round(w * maxDim / h); h = maxDim; } }
-      const cv = document.createElement("canvas"); cv.width = w; cv.height = h;
-      cv.getContext("2d").drawImage(im, 0, 0, w, h);
-      const dataUrl = cv.toDataURL("image/jpeg", 0.78);
-      const photos = store.get("tp_photos", {});
-      const dEl = document.getElementById("ph-date-" + slotKey), wEl = document.getElementById("ph-w-" + slotKey);
-      photos[slotKey] = { dataUrl, date: (dEl && dEl.value) || todayStr(), weight: (wEl && +wEl.value) || latestWeight() };
-      store.set("tp_photos", photos); renderPhotoStudio();
-    };
-    im.src = e.target.result;
-  };
-  reader.readAsDataURL(file);
+  const file = ev.target.files && ev.target.files[0]; ev.target.value = ""; if (!file) return;
+  readCompressed(file, 720, 0.78, dataUrl => {
+    const photos = store.get("tp_photos", {});
+    const dEl = document.getElementById("ph-date-" + slotKey), wEl = document.getElementById("ph-w-" + slotKey);
+    photos[slotKey] = { dataUrl, date: (dEl && dEl.value) || todayStr(), weight: (wEl && +wEl.value) || latestWeight() };
+    store.set("tp_photos", photos); renderPhotoStudio();
+  }, () => alert("This photo could not be read. Please use a JPG, PNG or WebP image."));
 }
 function updatePhotoMeta(slotKey) {
   const photos = store.get("tp_photos", {}); if (!photos[slotKey]) return;
@@ -1505,24 +2060,25 @@ function renderBriefing() {
 }
 
 /* ================= TOOLS: EXPORT, BACKUP, BUILDER & SHEETS ================= */
-function rowsForExport() {
+function rowsForExport(withStiffness) {
   const log = getLog();
-  return Object.keys(log).sort().map(d => { const l = log[d]; return [d, l.weight || "", l.knee || 1, l.back || 1, l.shoulder || 1, l.walk || "", l.routine || "", l.steps || "", l.apple || "", totalKcal(l)]; });
+  return Object.keys(log).sort().map(d => { const l = log[d]; return [d, l.weight || "", l.knee || 1, l.back || 1, l.shoulder || 1, l.walk || "", l.routine || "", l.steps || "", l.apple || "", totalKcal(l)].concat(withStiffness ? [l.stiff || 1] : []); });
 }
 function exportCSV() {
-  const head = ["Date", "Weight", "Knee", "Back", "Shoulder", "Walk", "Routine", "Steps", "Apple kcal", "Total kcal"];
-  const csv = [head].concat(rowsForExport()).map(r => r.map(v => '"' + String(v).replace(/"/g, '""') + '"').join(",")).join("\n");
+  const head = ["Date", "Weight", "Knee", "Back", "Shoulder", "Walk", "Routine", "Steps", "Apple kcal", "Total kcal", "Stiffness"];
+  const csv = [head].concat(rowsForExport(true)).map(r => r.map(v => '"' + String(v).replace(/"/g, '""') + '"').join(",")).join("\n");
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" })); a.download = "toncho-tracker.csv"; a.click();
 }
 function clearData() { if (confirm("Delete ALL daily tracker entries? This cannot be undone.")) { store.del("tp_log"); loadForm(); renderCalendar(); renderHistoryAndChart(); renderMilestones(); } }
 
 function exportFullBackup() {
   const payload = {
-    version: 2, exportedAt: new Date().toISOString(),
+    version: 3, exportedAt: new Date().toISOString(),
     tp_profile: PROFILE, tp_plan: PLAN, tp_log: store.get("tp_log", {}),
     tp_weekly_logs: store.get("tp_weekly_logs", {}), tp_meals: store.get("tp_meals", {}),
     tp_measurements: store.get("tp_measurements", []), tp_benchmarks: store.get("tp_benchmarks", {}),
-    tp_photos: store.get("tp_photos", {})
+    tp_photos: store.get("tp_photos", {}), tp_img_map: imgMap, tp_timer_cfg: timerSettings,
+    tp_active_prog: activeProgram, tp_sheet: store.get("tp_sheet", ""), tp_img_uploads: Object.fromEntries(uploadedImgs)
   };
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" }));
@@ -1530,11 +2086,19 @@ function exportFullBackup() {
 }
 function importFullBackup(ev) {
   const f = ev.target.files && ev.target.files[0]; if (!f) return;
+  ev.target.value = "";
   const r = new FileReader();
-  r.onload = e => {
+  r.onload = async e => {
     try {
       const d = JSON.parse(e.target.result);
-      ["tp_profile", "tp_plan", "tp_log", "tp_weekly_logs", "tp_meals", "tp_measurements", "tp_benchmarks", "tp_photos"].forEach(k => { if (d[k]) store.set(k, d[k]); });
+      ["tp_profile", "tp_plan", "tp_log", "tp_weekly_logs", "tp_meals", "tp_measurements", "tp_benchmarks", "tp_photos", "tp_img_map", "tp_timer_cfg", "tp_active_prog", "tp_sheet"].forEach(k => { if (d[k]) store.set(k, d[k]); });
+      imgMap = store.get("tp_img_map", {}); timerSettings = store.get("tp_timer_cfg", {}); activeProgram = store.get("tp_active_prog", "corrective");
+      resetTimer(); finishedTimer = null; brokenImgs.clear(); document.getElementById("ed-day").innerHTML = "";
+      if (d.tp_img_uploads) {
+        const items = Object.entries(d.tp_img_uploads).filter(x => typeof x[1] === "string" && x[1].startsWith("data:image/"));
+        items.forEach(x => uploadedImgs.set(x[0], x[1]));
+        try { await idbWrite(s => items.forEach(x => s.put(x[1], x[0]))); } catch (err) { alert("Uploaded exercise images could not be saved in this browser."); }
+      }
       PROFILE = Object.assign({}, DEFAULT_PROFILE, store.get("tp_profile", {}));
       PLAN = store.get("tp_plan", null) || JSON.parse(JSON.stringify(DEFAULT_PLAN));
       imgMatchCache.clear();
@@ -1546,8 +2110,9 @@ function importFullBackup(ev) {
 
 function copyText(text, btn) {
   const done = () => { if (btn) { const o = btn.textContent; btn.textContent = "Copied ✓"; setTimeout(() => btn.textContent = o, 1500); } };
-  if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(done);
-  else { const t = document.createElement("textarea"); t.value = text; document.body.appendChild(t); t.select(); document.execCommand("copy"); t.remove(); done(); }
+  const fallback = () => { const t = document.createElement("textarea"); t.value = text; document.body.appendChild(t); t.select(); const ok = document.execCommand("copy"); t.remove(); if (ok) done(); else alert("Copy failed. Please select the text and copy it by hand."); };
+  if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(done).catch(fallback);
+  else fallback();
 }
 function copyEl(id, btn) { copyText(document.getElementById(id).value, btn); }
 
@@ -1559,7 +2124,7 @@ function buildPrompt() {
 }
 function buildReport() {
   const log = getLog(), dates = Object.keys(log).sort().slice(-14), m = calcMetabolics();
-  const data = dates.map(d => ({ date: d, weight: log[d].weight || null, knee: log[d].knee || 1, back: log[d].back || 1, shoulder: log[d].shoulder || 1, walk: log[d].walk || "", routine: log[d].routine || "", active_kcal: totalKcal(log[d]) }));
+  const data = dates.map(d => ({ date: d, weight: log[d].weight || null, knee: log[d].knee || 1, back: log[d].back || 1, shoulder: log[d].shoulder || 1, stiffness: log[d].stiff || 1, walk: log[d].walk || "", routine: log[d].routine || "", active_kcal: totalKcal(log[d]) }));
   document.getElementById("gem-report").value = "Coach Review Request for " + PROFILE.name + " (" + m.currentW + " kg -> " + PROFILE.targetWeight + " kg, Sensitivities: " + (PROFILE.tags || []).join(", ") + ").\nLast 14 days:\n" + JSON.stringify(data, null, 1) + "\n\nSuggest adjustments. Format any replacement exercise as:\n" + SCHEMA_TEXT;
 }
 function copyReport(btn) { buildReport(); copyEl("gem-report", btn); }
@@ -1591,7 +2156,8 @@ function edSaveExercise() {
   try {
     const o = JSON.parse(document.getElementById("ed-json").value);
     if (!o.title || !Array.isArray(o.steps)) return edMsg("Title and steps array required.", false);
-    o.id = o.id || "ex-" + Date.now().toString(36); o.fb = o.fb || IMG.fit;
+    o.id = o.id || "ex-" + Date.now().toString(36);
+    if (o.checks && !Array.isArray(o.checks)) return edMsg("'checks' must be a list.", false);
     const d = PLAN.days[edDi()], idx = d.exercises.findIndex(x => x.id === o.id);
     if (idx >= 0) d.exercises[idx] = o; else d.exercises.push(o);
     savePlan(); edRender(); renderWorkoutsHub(); edMsg("✓ Saved to " + d.label, true);
@@ -1600,22 +2166,40 @@ function edSaveExercise() {
 function edSaveWarm() {
   try {
     const o = JSON.parse(document.getElementById("ed-json").value);
-    if (!Array.isArray(o.warmup)) return edMsg("Needs 'warmup' array.", false);
+    if (!Array.isArray(o.warmup) || !o.warmup.every(w => w && w.title)) return edMsg("Needs a 'warmup' list where every item has a title.", false);
     const d = PLAN.days[edDi()]; d.warmup = o.warmup; if (o.warmupTitle) d.warmupTitle = o.warmupTitle;
     savePlan(); renderWorkoutsHub(); edMsg("✓ Warm-up updated.", true);
   } catch (e) { edMsg("Invalid JSON.", false); }
 }
-function edDelete(i) { if (!confirm("Delete exercise?")) return; PLAN.days[edDi()].exercises.splice(i, 1); savePlan(); edRender(); renderWorkoutsHub(); }
-function edResetAll() { if (confirm("Reset 4-Day Plan to original defaults?")) { store.del("tp_plan"); PLAN = JSON.parse(JSON.stringify(DEFAULT_PLAN)); imgMatchCache.clear(); edRender(); renderWorkoutsHub(); edMsg("✓ Reset complete.", true); } }
+function edDelete(i) {
+  if (!confirm("Delete exercise?")) return;
+  const day = PLAN.days[edDi()];
+  // Check-offs are stored by position, so move this week's ticks along with the exercises.
+  const sKey = "corrective:" + dateKeyFmt(sessionDateObj(day, edDi())), all = getSessionChecks(), log = all[sKey];
+  if (log) {
+    for (let j = i; j < day.exercises.length; j++) { if (log["exercise-" + (j + 1)]) log["exercise-" + j] = true; else delete log["exercise-" + j]; }
+    store.set("tp_weekly_logs", all);
+  }
+  if (timer && timer.id.startsWith(sKey + "|")) resetTimer();
+  day.exercises.splice(i, 1); savePlan(); syncTrackerRoutine(sKey, all); edRender(); renderWorkoutsHub();
+}
+function edResetAll() { if (confirm("Reset 4-Day Plan to original defaults?")) { store.del("tp_plan"); PLAN = JSON.parse(JSON.stringify(DEFAULT_PLAN)); imgMatchCache.clear(); document.getElementById("ed-day").innerHTML = ""; edRender(); renderWorkoutsHub(); edMsg("✓ Reset complete.", true); } }
 
 function renderImgStatus() {
-  const el = document.getElementById("img-status"); if (!el) return;
-  const rows = [];
-  PLAN.days.forEach(d => d.exercises.forEach(ex => {
-    const s = exSources(ex), pct = Math.round(s.match.score * 100);
-    rows.push('<tr class="border-b border-slate-100"><td class="py-1.5 pr-3 font-semibold">' + esc(ex.title) + '</td><td class="py-1.5 ' + (s.hit ? "text-emerald-700 font-bold" : "text-slate-500") + '">' + (s.custom ? "Custom URL" : s.hit ? esc(s.match.file) + " (" + pct + "%)" : "Fallback photo") + '</td></tr>');
-  }));
-  el.innerHTML = '<p class="text-xs text-slate-500 mb-2">Repo status: ' + esc(repoStatus) + ' • ' + repoState.files.length + ' image(s) indexed</p><table class="w-full text-xs text-left"><tbody>' + rows.join("") + '</tbody></table>';
+  const el = document.getElementById("img-status");
+  if (!el || !document.getElementById("tab-builder").classList.contains("active")) return;
+  const seen = new Map();
+  [["4-Day", PLAN.days], ["3-Day", WEEKLY_BODYWEIGHT]].forEach(([name, sessions]) => sessions.forEach(s =>
+    ["warmup", "exercise", "cooldown"].forEach(section => sessionItems(s, section).forEach((x, i) => {
+      const it = itemModel(s, section, i), k = normKey(it.title);
+      if (!seen.has(k)) seen.set(k, { it, where: new Set() });
+      seen.get(k).where.add(name);
+    }))));
+  const rows = [...seen.values()].map(({ it, where }) => { const r = exImage(it); return { it, where: [...where].join(" + "), r, missing: !r.urls.length }; })
+    .sort((a, b) => b.missing - a.missing);
+  el.innerHTML = '<p class="text-xs text-slate-500 mb-2">Library: ' + esc(repoStatus) + ' • ' + repoState.files.length + ' image(s) • ' + rows.filter(r => r.missing).length + ' exercise(s) still need a picture. To add one, upload it here, or put a file named after the exercise in GitHub and press Re-scan.</p>' +
+    '<div class="divide-y divide-slate-100">' + rows.map(r => '<div class="flex items-center gap-3 py-2 text-xs"><div class="min-w-0 flex-1"><p class="font-semibold text-slate-800">' + esc(r.it.title) + ' <span class="font-normal text-slate-400">(' + r.where + ')</span></p><p class="break-all ' + (r.missing ? "text-amber-700" : "text-emerald-700") + '">' + esc(r.r.label) + '</p></div>' +
+      '<button type="button" data-title="' + esc(r.it.title) + '" data-img="' + esc(r.it.img) + '" onclick="openImageDialog(this.dataset.title,this.dataset.img)" class="px-3 py-1.5 rounded-lg bg-slate-100 font-bold shrink-0">' + (r.missing ? "Add" : "Change") + '</button></div>').join("") + '</div>';
 }
 
 /* ================= NAVIGATION ================= */
@@ -1659,16 +2243,16 @@ function initAll() {
   }
   document.getElementById("sheet-url").value = store.get("tp_sheet", "");
   syncHeaderBranding();
-  renderWorkoutsHub();
-  renderMeals();
+  // Other tabs are drawn when opened, which keeps start-up fast.
+  const open = document.querySelector(".tab-content.active");
+  switchTab(open ? open.id.replace("tab-", "") : "workouts");
   loadForm();
-  renderCalendar();
-  renderHistoryAndChart();
-  renderMilestones();
   icons();
   loadRepoImages(false);
 }
 initAll();
+restoreTimer();
+loadUploadedImages();
 </script>
 </body>
 </html>
