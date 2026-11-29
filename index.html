@@ -34,6 +34,9 @@
         <button onclick="switchTab('workouts')" id="tab-btn-workouts" class="nav-tab active px-3.5 py-2.5 rounded-xl text-slate-600 hover:bg-slate-100 transition flex items-center gap-1.5">
           <i data-lucide="dumbbell" class="w-4 h-4"></i><span>4-Day Workouts</span>
         </button>
+        <button onclick="switchTab('weekly')" id="tab-btn-weekly" class="nav-tab px-3.5 py-2.5 rounded-xl text-slate-600 hover:bg-slate-100 transition flex items-center gap-1.5">
+          <i data-lucide="calendar-check" class="w-4 h-4"></i><span>Weekly Workout</span>
+        </button>
         <button onclick="switchTab('meals')" id="tab-btn-meals" class="nav-tab px-3.5 py-2.5 rounded-xl text-slate-600 hover:bg-slate-100 transition flex items-center gap-1.5">
           <i data-lucide="utensils" class="w-4 h-4"></i><span>Meal Plan</span>
         </button>
@@ -101,6 +104,43 @@
 
       <!-- Exercises -->
       <div id="exercise-list" class="space-y-6"></div>
+    </section>
+
+    <!-- ============ TAB: WEEKLY WORKOUT ============ -->
+    <section id="tab-weekly" class="tab-content space-y-6">
+      <div class="relative overflow-hidden bg-gradient-to-r from-indigo-950 to-blue-900 text-white rounded-3xl p-6 shadow-lg">
+        <div class="relative z-10 max-w-2xl">
+          <span class="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold bg-blue-400/20 text-blue-100 border border-blue-300/30 mb-3">
+            <i data-lucide="calendar-check" class="w-3 h-3"></i> Three sessions each week
+          </span>
+          <h2 class="text-2xl font-extrabold sm:text-3xl">Weekly Strength, Mobility &amp; Stability</h2>
+          <p class="text-blue-100 text-sm mt-2">Three beginner-friendly, low-impact sessions. About 20–30 minutes each. No exercise equipment needed.</p>
+        </div>
+      </div>
+
+      <div class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <p class="text-xs font-bold uppercase tracking-wider text-slate-500">Your scheduled week</p>
+            <p id="weekly-range" class="text-lg font-bold text-slate-900"></p>
+          </div>
+          <span id="weekly-progress-label" class="text-sm font-bold text-indigo-700">0 of 3 workouts</span>
+        </div>
+        <div class="w-full h-3 bg-slate-100 rounded-full overflow-hidden">
+          <div id="weekly-progress-bar" class="h-full bg-indigo-600 rounded-full transition-all" style="width:0%"></div>
+        </div>
+        <p id="weekly-progress-note" class="text-xs text-slate-500">Check off each exercise as you complete it. Your progress is saved in this browser.</p>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-3 bg-white p-3 rounded-2xl border border-slate-200 shadow-sm">
+        <span class="text-xs font-bold uppercase tracking-wider text-slate-400 px-2">Choose your session:</span>
+        <div id="weekly-day-buttons" class="flex flex-wrap gap-2"></div>
+      </div>
+
+      <div id="weekly-session-content" class="space-y-5"></div>
+      <div class="bg-amber-50 border border-amber-200 rounded-2xl p-4 text-xs text-amber-950">
+        <strong>Safety first:</strong> Work in a comfortable, pain-free range. Move slowly and breathe normally. Use a wall for balance if needed. Stop if an exercise causes pain, dizziness or unusual discomfort. If a movement bothers your knees, back, neck or shoulders, skip it rather than pushing through.
+      </div>
     </section>
 
     <!-- ============ TAB: MEALS ============ -->
@@ -438,7 +478,7 @@ function loadRepoImages(force) {
     if (!Array.isArray(list)) throw new Error("unexpected response");
     repoState = { t: Date.now(), files: list.filter(x => x && x.type === "file" && IMG_EXT.test(x.name)).map(x => x.name) };
     store.set("tp_repo_imgs", repoState); repoStatus = "loaded from GitHub";
-    renderDay(); renderImgStatus();
+    renderDay(); renderImgStatus(); if (typeof renderWeekly === "function") renderWeekly();
   }).catch(e => { repoStatus = "could not load (" + e.message + ")" + (repoState.files.length ? ", using the cached list" : ", using placeholders"); renderImgStatus(); });
 }
 function renderImgStatus() {
@@ -664,6 +704,7 @@ function switchTab(id) {
   const b = document.getElementById("tab-btn-" + (moreIds.includes(id) ? "more" : id)); if (b) b.classList.add("active");
   document.getElementById("more-dropdown").classList.add("hidden");
   if (id === "tracker") { renderCalendar(); renderHistory(); loadForm(); }
+  if (id === "weekly") renderWeekly();
   if (id === "builder") edRender();
   if (id === "gem") buildReport();
   window.scrollTo({ top: 0, behavior: "smooth" });
@@ -730,6 +771,169 @@ function renderDay() {
   icons();
 }
 function switchDay(n) { curDay = n; renderDay(); }
+
+
+/* ================= Additional weekly workout plan =================
+   Separate from the existing 4-day corrective plan.
+   Completion is saved by date in localStorage under tp_weekly_logs.
+*/
+const WEEKLY_PLAN = [
+  {
+    id: "monday", day: "Monday", title: "Full Body Strength", duration: "About 25 minutes",
+    warmup: [
+      ["March in place", "60 seconds", "Walk gently on the spot. Keep your steps light."],
+      ["Shoulder rolls", "30 seconds", "Roll shoulders slowly backwards. Keep the neck relaxed."],
+      ["Hip circles", "30 seconds", "Make small, comfortable circles with your hips."],
+      ["Easy half-squats", "10 repetitions", "Move only a short distance, keeping knees comfortable."],
+      ["Heel raises", "60 seconds", "Rise gently onto your toes and lower with control."]
+    ],
+    exercises: [
+      { title:"Comfortable Bodyweight Squat", dose:"2 sets × 8–10 reps", rest:"30–45 seconds", steps:["Stand with feet about shoulder-width apart.","Push your hips back and bend your knees only as far as comfortable.","Keep your feet flat and knees pointing in the same direction as your toes.","Stand up slowly without locking your knees."], easier:"Use a smaller range of motion. If squats bother your knees, skip them." },
+      { title:"Wall Push-Up", dose:"2 sets × 10 reps", rest:"30–45 seconds", steps:["Stand facing a wall and place your hands at chest height.","Step back a little and keep your body in a straight line.","Bend your elbows to bring your chest gently toward the wall.","Push back slowly. Keep shoulders relaxed."], easier:"Stand closer to the wall to make the movement easier." },
+      { title:"Glute Bridge", dose:"2 sets × 12 reps", rest:"30–45 seconds", steps:["Lie on your back with knees bent and feet flat.","Gently tighten your stomach and squeeze your glutes.","Lift your hips without arching your lower back.","Pause briefly, then lower slowly."], easier:"Lift your hips only a small distance." },
+      { title:"Standing Calf Raise", dose:"2 sets × 12 reps", rest:"30 seconds", steps:["Stand tall with feet hip-width apart. Use a wall for balance if needed.","Rise onto your toes slowly.","Pause briefly, then lower your heels with control."], easier:"Hold a wall and use a smaller movement." },
+      { title:"Dead Bug – Short Range", dose:"2 sets × 6 each side", rest:"30–45 seconds", steps:["Lie on your back with knees bent and feet on the floor. Keep your head resting down.","Gently tighten your stomach.","Slowly slide one heel away, then bring it back. Alternate sides.","Keep your lower back comfortable and steady."], easier:"Move only one heel a short distance. Do not lower your head or shoulders." }
+    ],
+    cooldown:["Easy walking and slow breathing – 1 minute","Gentle calf stretch – 30 seconds each side","Gentle chest stretch – 30 seconds","Relaxed breathing – 1 minute"]
+  },
+  {
+    id: "wednesday", day: "Wednesday", title: "Mobility & Posture", duration: "About 22–25 minutes",
+    warmup: [
+      ["Easy march", "1 minute", "March gently in place."],
+      ["Shoulder blade movement", "1 minute", "Gently draw shoulder blades back and relax. Do not shrug."],
+      ["Hip circles", "1 minute", "Make small circles, staying within a comfortable range."],
+      ["Ankle movement", "1 minute", "Lift and lower your heels, then gently move your ankles."]
+    ],
+    exercises: [
+      { title:"Cat-Cow", dose:"2 sets × 8 reps", rest:"30 seconds", steps:["Start on hands and knees, with hands under shoulders and knees under hips.","Gently round your back while breathing out.","Slowly return to a comfortable neutral position; do not force a deep arch.","Keep your head in line with your spine."], easier:"Do the movement seated with hands resting on your thighs if kneeling bothers your knees." },
+      { title:"Wall Angels – Comfortable Range", dose:"2 sets × 8 reps", rest:"30 seconds", steps:["Stand with your back near a wall, feet a little forward.","Keep your ribs relaxed and shoulders away from your ears.","Slide your arms up and down only as far as comfortable.","Do not force your hands or elbows against the wall."], easier:"Keep your arms lower and move only through a pain-free range." },
+      { title:"Open-Book Rotation", dose:"2 sets × 6 each side", rest:"30 seconds", steps:["Lie on your side with knees bent and arms together in front of you.","Slowly open your top arm and turn your chest gently.","Keep your knees together and avoid pulling your neck.","Return slowly and switch sides."], easier:"Use a smaller rotation. Skip if it causes back or shoulder pain." },
+      { title:"Bird Dog – Short Reach", dose:"2 sets × 6 each side", rest:"30–45 seconds", steps:["Start on hands and knees with a comfortable, steady back.","Reach one arm forward or slide the opposite foot back.","Keep hips level and avoid twisting.","Return slowly and alternate sides."], easier:"Move only one arm or one leg at a time. You can do this standing with hands on a wall." },
+      { title:"Standing Hip-Flexor Stretch", dose:"2 × 20–30 seconds each side", rest:"As needed", steps:["Stand in a short split stance, holding a wall for balance.","Gently bend the front knee and move your hips forward a little.","Keep your torso upright and do not arch your lower back.","Switch sides."], easier:"Use a shorter stance and a very small stretch." }
+    ],
+    cooldown:["Walk gently and breathe slowly – 1 minute","Gentle chest opening – 30 seconds","Easy hip stretch – 30 seconds each side","Relaxed breathing – 1 minute"]
+  },
+  {
+    id: "saturday", day: "Saturday", title: "Core & Stability", duration: "About 25 minutes",
+    warmup: [
+      ["March in place", "1 minute", "Walk gently on the spot."],
+      ["Hip circles", "30 seconds", "Make small, comfortable circles."],
+      ["Shoulder rolls", "30 seconds", "Roll shoulders slowly without shrugging."],
+      ["Low knee lifts", "1 minute", "Lift each foot only a little; do not force the knees."],
+      ["Gentle torso turns", "1 minute", "Turn slightly from side to side without forcing the movement."]
+    ],
+    exercises: [
+      { title:"Bird Dog – Short Reach", dose:"2 sets × 8 each side", rest:"30–45 seconds", steps:["Start on hands and knees with a steady back.","Reach one arm forward or slide the opposite foot back.","Keep hips level and avoid twisting.","Return slowly and alternate sides."], easier:"Move one arm or one leg at a time. Skip kneeling if it bothers your knees." },
+      { title:"Glute Bridge", dose:"2 sets × 12 reps", rest:"30–45 seconds", steps:["Lie on your back with knees bent and feet flat.","Tighten your stomach gently and squeeze your glutes.","Lift hips without arching your lower back.","Pause briefly and lower slowly."], easier:"Lift only a small distance." },
+      { title:"Side-Lying Leg Raise", dose:"2 sets × 10 each side", rest:"30 seconds", steps:["Lie on your side with your lower leg slightly bent.","Keep your top leg straight and toes facing forward.","Lift the top leg a comfortable distance without rolling your hips.","Lower slowly."], easier:"Make the movement smaller or perform fewer repetitions." },
+      { title:"Supported Single-Leg Balance", dose:"2 × 20 seconds each side", rest:"30 seconds", steps:["Stand next to a wall or sturdy counter.","Shift your weight onto one foot and lightly lift the other foot.","Keep your body tall and look ahead.","Switch sides."], easier:"Keep the lifted foot's toes lightly touching the floor." },
+      { title:"Wall Push-Up", dose:"2 sets × 10 reps", rest:"30–45 seconds", steps:["Face a wall and place your hands at chest height.","Step back slightly and keep your body straight.","Bend your elbows and bring your chest toward the wall.","Push back slowly, keeping shoulders relaxed."], easier:"Stand closer to the wall." },
+      { title:"Standing Hip Extension", dose:"2 sets × 10 each side", rest:"30 seconds", steps:["Stand tall and hold a wall lightly for balance.","Move one leg gently backward without leaning forward.","Keep your hips facing ahead and avoid arching your back.","Return slowly and switch legs."], easier:"Move the leg only a few centimetres." }
+    ],
+    cooldown:["Gentle walking – 1 minute","Easy glute stretch – 30 seconds each side","Gentle calf stretch – 30 seconds each side","Slow breathing – 1 minute"]
+  }
+];
+
+let weeklySelected = 0;
+function weeklyDateKey(date) {
+  return date.getFullYear() + "-" + String(date.getMonth()+1).padStart(2,"0") + "-" + String(date.getDate()).padStart(2,"0");
+}
+function weeklyMonday() {
+  const d = new Date(); d.setHours(0,0,0,0);
+  const day = d.getDay();
+  if (day === 0) d.setDate(d.getDate() + 1); // Sunday: show the coming week
+  else d.setDate(d.getDate() - (day - 1));
+  return d;
+}
+function weeklySessionDate(index) {
+  const d = weeklyMonday();
+  d.setDate(d.getDate() + [0,2,5][index]);
+  return d;
+}
+function weeklyLogs() { return store.get("tp_weekly_logs", {}); }
+function weeklySaveItem(dateKey, itemKey, checked) {
+  const logs = weeklyLogs();
+  logs[dateKey] = logs[dateKey] || {};
+  if (checked) logs[dateKey][itemKey] = true;
+  else delete logs[dateKey][itemKey];
+  store.set("tp_weekly_logs", logs);
+  renderWeekly();
+}
+function weeklyCount(session, dateKey) {
+  const log = weeklyLogs()[dateKey] || {};
+  const total = session.warmup.length + session.exercises.length + session.cooldown.length;
+  const done = Object.keys(log).filter(k => log[k]).length;
+  return { done: Math.min(done,total), total, complete: total > 0 && done >= total };
+}
+function weeklyCheck(dateKey, key, label, checked) {
+  return '<label class="flex items-start gap-3 p-3 rounded-xl border ' + (checked ? 'border-emerald-200 bg-emerald-50' : 'border-slate-200 bg-white') + ' cursor-pointer">' +
+    '<input type="checkbox" class="mt-0.5 w-5 h-5 accent-emerald-600 shrink-0" ' + (checked ? 'checked' : '') +
+    ' onchange="weeklySaveItem(\'' + dateKey + '\',\'' + key + '\',this.checked)">' +
+    '<span class="text-sm ' + (checked ? 'text-emerald-900 line-through' : 'text-slate-700') + '">' + esc(label) + '</span></label>';
+}
+function weeklyExerciseCard(ex, i, dateKey, log) {
+  const match = exSources({title:ex.title, img:"", fb:IMG.fit});
+  const imageHtml = imgChain(match.urls, ex.title, "w-full h-44 object-cover bg-white");
+  const key = "exercise-" + i;
+  const checked = !!log[key];
+  return '<article class="bg-white border ' + (checked ? 'border-emerald-300' : 'border-slate-200') + ' rounded-2xl overflow-hidden shadow-sm">' +
+    '<div class="grid grid-cols-1 sm:grid-cols-[180px_1fr]">' +
+      '<div class="ph min-h-36 overflow-hidden">' + imageHtml + '</div>' +
+      '<div class="p-4 space-y-3">' +
+        '<div class="flex flex-wrap items-start justify-between gap-2"><div><p class="text-xs font-bold uppercase tracking-wider text-indigo-600">Exercise ' + (i+1) + '</p><h4 class="font-bold text-slate-900">' + esc(ex.title) + '</h4></div>' +
+        '<label class="inline-flex items-center gap-2 text-xs font-semibold ' + (checked ? 'text-emerald-700' : 'text-slate-500') + '"><input type="checkbox" class="w-5 h-5 accent-emerald-600" ' + (checked ? 'checked' : '') + ' onchange="weeklySaveItem(\'' + dateKey + '\',\'' + key + '\',this.checked)"> Done</label></div>' +
+        '<div class="flex flex-wrap gap-2 text-xs"><span class="rounded-full bg-indigo-50 text-indigo-800 px-2.5 py-1 font-semibold">' + esc(ex.dose) + '</span><span class="rounded-full bg-slate-100 text-slate-700 px-2.5 py-1">Rest: ' + esc(ex.rest) + '</span></div>' +
+        '<ol class="list-decimal list-inside space-y-1 text-sm text-slate-700">' + ex.steps.map(s => '<li>' + esc(s) + '</li>').join('') + '</ol>' +
+        '<p class="text-xs bg-amber-50 border border-amber-100 text-amber-900 rounded-xl p-3"><strong>Easier option:</strong> ' + esc(ex.easier) + '</p>' +
+      '</div></div></article>';
+}
+function renderWeekly() {
+  const range = document.getElementById("weekly-range");
+  if (!range) return;
+  const monday = weeklyMonday(), sunday = new Date(monday); sunday.setDate(sunday.getDate()+6);
+  const fmt = d => d.toLocaleDateString("en-GB",{day:"numeric",month:"short"});
+  range.textContent = fmt(monday) + " – " + fmt(sunday) + " " + sunday.getFullYear();
+
+  const completedSessions = WEEKLY_PLAN.filter((s,i) => weeklyCount(s,weeklyDateKey(weeklySessionDate(i))).complete).length;
+  document.getElementById("weekly-progress-label").textContent = completedSessions + " of 3 workouts";
+  document.getElementById("weekly-progress-bar").style.width = (completedSessions/3*100) + "%";
+  document.getElementById("weekly-progress-note").textContent = completedSessions === 3
+    ? "All three sessions completed. Great work! Your check-offs are saved in this browser."
+    : "Check off each warm-up, exercise and cool-down item as you complete it. Your progress is saved in this browser.";
+
+  document.getElementById("weekly-day-buttons").innerHTML = WEEKLY_PLAN.map((s,i) => {
+    const dateKey = weeklyDateKey(weeklySessionDate(i)), c = weeklyCount(s,dateKey);
+    return '<button onclick="weeklySelect(' + i + ')" class="px-3 py-2.5 rounded-xl text-sm font-semibold ' +
+      (i === weeklySelected ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200') + '">' +
+      s.day + (c.complete ? ' ✓' : '') + '</button>';
+  }).join("");
+
+  const session = WEEKLY_PLAN[weeklySelected], dateKey = weeklyDateKey(weeklySessionDate(weeklySelected));
+  const log = weeklyLogs()[dateKey] || {}, c = weeklyCount(session,dateKey);
+  const dateLabel = weeklySessionDate(weeklySelected).toLocaleDateString("en-GB",{weekday:"long",day:"numeric",month:"long",year:"numeric"});
+  document.getElementById("weekly-session-content").innerHTML =
+    '<div class="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">' +
+      '<div class="flex flex-wrap items-start justify-between gap-2"><div><p class="text-xs font-bold uppercase tracking-wider text-indigo-600">' + esc(dateLabel) + '</p><h3 class="text-2xl font-extrabold text-slate-900">' + esc(session.title) + '</h3><p class="text-sm text-slate-500 mt-1">' + esc(session.duration) + ' · No equipment</p></div>' +
+      '<span class="rounded-full px-3 py-1 text-xs font-bold ' + (c.complete ? 'bg-emerald-100 text-emerald-800' : 'bg-indigo-50 text-indigo-800') + '">' + c.done + ' / ' + c.total + ' items done</span></div>' +
+      '<div class="mt-4 h-2 bg-slate-100 rounded-full overflow-hidden"><div class="h-full bg-emerald-500" style="width:' + (c.done/c.total*100) + '%"></div></div>' +
+    '</div>' +
+    '<div class="bg-blue-50 border border-blue-200 rounded-2xl p-5 space-y-3"><div><h4 class="font-bold text-blue-950">1. Warm-up</h4><p class="text-xs text-blue-800">Complete these gentle movements before the main exercises.</p></div>' +
+      session.warmup.map((w,i) => weeklyCheck(dateKey,"warmup-"+i,w[0]+" · "+w[1]+" — "+w[2],!!log["warmup-"+i])).join("") +
+    '</div>' +
+    '<div class="space-y-3"><div><h4 class="font-bold text-slate-900">2. Main workout</h4><p class="text-xs text-slate-500">Rest for the time shown. Move slowly and keep every repetition comfortable.</p></div>' +
+      session.exercises.map((ex,i) => weeklyExerciseCard(ex,i,dateKey,log)).join("") +
+    '</div>' +
+    '<div class="bg-emerald-50 border border-emerald-200 rounded-2xl p-5 space-y-3"><div><h4 class="font-bold text-emerald-950">3. Cool-down</h4><p class="text-xs text-emerald-800">Finish gently. Do not force stretches.</p></div>' +
+      session.cooldown.map((v,i) => weeklyCheck(dateKey,"cooldown-"+i,v,!!log["cooldown-"+i])).join("") +
+    '</div>' +
+    '<div class="flex flex-wrap items-center justify-between gap-2"><p class="text-xs text-slate-500">Progress is stored on this device/browser.</p><button onclick="weeklyResetDay(\'' + dateKey + '\')" class="px-3 py-2 rounded-xl bg-rose-50 text-rose-700 text-xs font-semibold hover:bg-rose-100">Reset this session</button></div>';
+  icons();
+}
+function weeklySelect(i) { weeklySelected = i; renderWeekly(); }
+function weeklyResetDay(dateKey) {
+  if (!confirm("Clear the check-offs for this workout session?")) return;
+  const logs = weeklyLogs(); delete logs[dateKey]; store.set("tp_weekly_logs",logs); renderWeekly();
+}
 
 /* ================= Meals ================= */
 const MEAL_IMG = { B: U("1517673132405-a56a62b18caf"), L: U("1546069901-ba9599a7e63c"), D: U("1504674900247-0877df9cc836") };
@@ -980,7 +1184,7 @@ function edResetAll() { if (confirm("Reset all workouts and warm-ups to the orig
 
 /* ================= Init ================= */
 document.getElementById("sheet-url").value = store.get("tp_sheet", "");
-renderDay(); renderMeals(); loadForm(); renderCalendar(); renderHistory(); buildPrompt(); icons(); loadRepoImages();
+renderDay(); renderWeekly(); renderMeals(); loadForm(); renderCalendar(); renderHistory(); buildPrompt(); icons(); loadRepoImages();
 </script>
 </body>
 </html>
